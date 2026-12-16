@@ -9,6 +9,7 @@ import { Logo, Button, StatusPill } from "@/components/primitives";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
 import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, confirmMeeting, getAggregate, getVoteDetails, listParticipants, setParticipantRequired, deleteParticipant } from "@/lib/meetings";
+import { canConfirm } from "@/lib/meetingTime";
 import { ApiError, getToken } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import type { AvailabilityStatus, MeetingDetail, ParticipantWindowStatus, Recommendation as ApiRec, SlotAggregate, ParticipantWithStatus, VoteDetailsResponse } from "@whenwe/types";
@@ -794,7 +795,7 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em" }}>추천 순위 달력</h2>
           <p className="t-cap" style={{ marginTop: 5 }}>순위가 있는 날짜를 누르면 상세 시간이 바뀌어요.</p>
         </div>
-        <span className="pill ok">TOP {recs.length}</span>
+        <span className="pill ok">추천 {recs.length}개</span>
       </div>
       <div className="recommendation-calendar-grid recommendation-calendar-weekdays">
         {["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}
@@ -828,7 +829,7 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
 }
 
 function RecommendationsTab({
-  recs,
+  recs: recommendations,
   meeting,
   meetingId,
   voteDetails,
@@ -859,6 +860,30 @@ function RecommendationsTab({
   const [confirmError, setConfirmError] = useState<{ recommendationId: number; message: string } | null>(null);
   const router = useRouter();
 
+  // 화면을 켜 둔 경우와 백그라운드에서 복귀한 경우 모두 시작 시각에 맞춰 갱신한다.
+  const [now, setNow] = useState(Date.now);
+  const refreshClock = useCallback(() => setNow(Date.now()), []);
+  const recs = recommendations?.filter((r) => canConfirm(r.startAt, now)) ?? null;
+  const nextStart = Math.min(...(recs ?? []).map((r) => Date.parse(r.startAt)));
+  useEffect(() => {
+    if (!Number.isFinite(nextStart)) return;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      const remaining = nextStart - Date.now();
+      if (remaining <= 0) refreshClock();
+      else timer = window.setTimeout(check, Math.min(remaining, 86_400_000));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [nextStart, refreshClock]);
+
   if (error) {
     return (
       <div className="card" style={{ padding: 48, textAlign: "center" }}>
@@ -872,15 +897,17 @@ function RecommendationsTab({
     return <div className="card skeleton" style={{ height: 240 }} aria-label="추천 결과 불러오는 중" />;
   }
 
+  const expired = !!meeting.respondedCount && !!recommendations?.length && recs.length === 0;
   if (!meeting.respondedCount || recs.length === 0) {
     return (
       <div className="recommendations-grid">
         <div className="card" style={{ padding: 48, textAlign: "center" }}>
           <h2 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>
-            {meeting.respondedCount ? "아직 추천 결과가 없어요" : "아직 응답이 없어요"}
+            {expired ? "확정할 수 있는 추천 시간이 없어요" : meeting.respondedCount ? "아직 추천 결과가 없어요" : "아직 응답이 없어요"}
           </h2>
           <p className="t-body2">
-            {meeting.respondedCount ? "추천 결과를 다시 불러와 주세요."
+            {expired ? "추천 시간이 모두 지났어요. 새 모임을 만들어 다시 일정을 조율해 주세요."
+              : meeting.respondedCount ? "추천 결과를 다시 불러와 주세요."
               : meeting.status === "COLLECTING" ? "위의 초대 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
           </p>
           {meeting.respondedCount > 0 && <Button outline onClick={onRetry}>다시 불러오기</Button>}
@@ -900,8 +927,17 @@ function RecommendationsTab({
   const unanswered = Math.max(0, meeting.participantCount - meeting.respondedCount);
   const rec = recs.find((r) => r.rank === selected) ?? recs[0];
   const recommendationStatuses = voteDetails?.recommendations.find((item) => item.recommendationId === rec.recommendationId)?.participantStatuses ?? [];
+  const openConfirmation = () => {
+    if (canConfirm(rec.startAt)) confirmDialog.current?.showModal();
+    else refreshClock();
+  };
   const handleConfirmRecommendation = async () => {
     if (confirming || !meeting.respondedCount || !confirmDialog.current?.open) return;
+    if (!canConfirm(rec.startAt)) {
+      confirmDialog.current.close();
+      refreshClock();
+      return;
+    }
     setConfirming(true);
     setConfirmError(null);
     try {
@@ -928,7 +964,8 @@ function RecommendationsTab({
 
   return (
     <div>
-      <dialog ref={confirmDialog} aria-labelledby="confirm-time-title" aria-describedby="confirm-time-warning"
+      {/* 후보가 만료돼 다른 순위로 바뀌면 기존 확인 창을 재사용하지 않는다. */}
+      <dialog key={rec.recommendationId} ref={confirmDialog} aria-labelledby="confirm-time-title" aria-describedby="confirm-time-warning"
         onCancel={(e) => { if (confirming) e.preventDefault(); }}
         style={{ margin: "auto", padding: 24, border: 0, borderRadius: 22, width: "min(400px, 92vw)", color: "var(--color-text)" }}>
         <h2 id="confirm-time-title" className="t-h3">이 시간으로 확정할까요?</h2>
@@ -952,6 +989,9 @@ function RecommendationsTab({
       <p className="t-body2" style={{ marginBottom: 14 }}>
         히트맵은 1시간씩 집계해요. 추천 결과의 ‘가능’은 {meeting.durationHours}시간 내내 가능한 인원이에요.
       </p>
+      {recs.length < (recommendations?.length ?? 0) && (
+        <p role="status" className="t-cap" style={{ marginBottom: 12 }}>이미 시작한 시간은 제외했어요. 확정할 시간을 확인해 주세요.</p>
+      )}
       <div className="recommendation-view-toggle" role="tablist" aria-label="추천 결과 보기 방식">
         <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "active" : ""} onClick={() => setView("list")}>목록</button>
         <button type="button" role="tab" aria-selected={view === "calendar"} className={view === "calendar" ? "active" : ""} onClick={() => setView("calendar")}>달력</button>
@@ -961,14 +1001,14 @@ function RecommendationsTab({
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {view === "calendar" && meeting ? (
           <>
-            <RecommendationCalendar meeting={meeting} recs={recs} selected={selected} onSelect={setSelected} />
+            <RecommendationCalendar meeting={meeting} recs={recs} selected={rec.rank} onSelect={setSelected} />
             <div className="card recommendation-primary-action" style={{ padding: 16 }}>
               <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{rec.rank}순위 선택</div>
               <div style={{ fontSize: 15, fontWeight: 800, margin: "4px 0 12px" }}>
                 {formatInTimeZone(rec.startAt, TZ, "M.d (EEE)", { locale: ko })} {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
               </div>
               {confirmAlert}
-              <Button block primary disabled={confirming} onClick={() => confirmDialog.current?.showModal()}>
+              <Button block primary disabled={confirming} onClick={openConfirmation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
               </Button>
             </div>
@@ -1009,7 +1049,7 @@ function RecommendationsTab({
             </div>}
             <div className="recommendation-primary-action" style={{ marginTop: 16 }}>
               {confirmAlert}
-              <Button block primary disabled={confirming} onClick={() => confirmDialog.current?.showModal()}>
+              <Button block primary disabled={confirming} onClick={openConfirmation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
               </Button>
             </div>
@@ -1034,8 +1074,8 @@ function RecommendationsTab({
                 onClick={() => setSelected(r.rank)}
                 style={{
                   width: "100%", textAlign: "left",
-                  background: selected === r.rank ? "var(--color-primary-soft)" : "var(--color-surface)",
-                  border: selected === r.rank ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
+                  background: rec.rank === r.rank ? "var(--color-primary-soft)" : "var(--color-surface)",
+                  border: rec.rank === r.rank ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
                   borderRadius: 16, padding: "14px 18px",
                   display: "flex", alignItems: "center", gap: 14,
                   fontFamily: "inherit", cursor: "pointer",
@@ -1059,7 +1099,7 @@ function RecommendationsTab({
                   </div>
                 </div>
                 {hasRequired && r.requiredParticipantSatisfied && <span className="pill ok" style={{ height: 24, padding: "0 10px", fontSize: 11, flex: "none" }}>필수 OK</span>}
-                <span style={{ color: selected === r.rank ? "var(--color-primary)" : "var(--color-text-muted)", fontSize: 18, transition: "color 160ms, transform 160ms", transform: selected === r.rank ? "translateX(2px)" : "none" }}>›</span>
+                <span style={{ color: rec.rank === r.rank ? "var(--color-primary)" : "var(--color-text-muted)", fontSize: 18, transition: "color 160ms, transform 160ms", transform: rec.rank === r.rank ? "translateX(2px)" : "none" }}>›</span>
               </button>
             ))}
           </div>
@@ -1095,7 +1135,7 @@ function RecommendationsTab({
             block primary
             disabled={confirming}
             leftIcon={<Check size={18} color="#fff" stroke={2.5} />}
-            onClick={() => confirmDialog.current?.showModal()}
+            onClick={openConfirmation}
           >
             {confirming ? "확정 중…" : "이 시간으로 확정"}
           </Button>

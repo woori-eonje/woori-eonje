@@ -6,6 +6,8 @@ import { addDays, startOfDay } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { Clock, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { TopBar, Button } from "@/components/primitives";
+import { DeadlineTime } from "@/components/meeting/DeadlineTime";
+import { deadlineError, deadlineISO, firstCandidate, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Users, BookOpen, Briefcase, Copy, Share } from "@/components/icons";
 import { createMeeting } from "@/lib/meetings";
@@ -137,8 +139,6 @@ const RANGE_TIME: Record<string, { s: string; e: string }> = {
   "allday":  { s: "09:00", e: "22:00" },
   "custom":  { s: "09:00", e: "23:00" },
 };
-function toYMD(d: Date) { return d.toLocaleDateString("sv"); }
-function toDeadlineISO(d: Date) { return `${toYMD(d)}T23:59:00+09:00`; }
 
 // 범위(from~to, 양끝 포함)를 YMD 문자열 목록으로. 특정 날짜 칩 그리드용.
 function datesInRange(from: Date, to: Date): string[] {
@@ -178,14 +178,28 @@ export default function WizardPage() {
     customStart: "09:00", customEnd: "22:00",
     useSpecificDates: false, selectedDates: [],
   });
+  const [dueTime, setDueTime] = useState("");
   const [copied, setCopied] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [meetingId, setMeetingId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+  const now = toZonedTime(new Date(), "Asia/Seoul");
+  const today = startOfDay(now);
+  const minDue = now.getHours() === 23 && now.getMinutes() === 59 ? addDays(today, 1) : today;
+  const first = firstCandidate(data.from, data.useSpecificDates ? data.selectedDates : undefined);
+  const sameDay = !!first && !!data.due && data.due.getTime() === first.getTime();
+  const cutoffTime = sameDay ? dueTime : "23:59";
+  const deadline = data.due ? deadlineISO(data.due, cutoffTime) : "";
+  const timeRange = data.range === "custom"
+    ? { s: data.customStart, e: data.customEnd }
+    : (RANGE_TIME[data.range] ?? RANGE_TIME.evening);
   const customHours = parseInt(data.customEnd, 10) - parseInt(data.customStart, 10);
   const invalidTime = data.range === "custom" && !(customHours >= Math.max(1, data.duration));
+
+  const timeError = first && data.due && !invalidTime
+    ? deadlineError(deadline, first, timeRange.s, new Date().getTime()) : null;
 
   useEffect(() => {
     if (!getToken()) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
@@ -215,16 +229,15 @@ export default function WizardPage() {
   const handleNext = async () => {
     if (step !== 3) { setStep((s) => Math.min(s + 1, STEPS.length)); return; }
     if (creating || meetingId !== null || invalidTime) return;
-    if (!data.due || Date.parse(toDeadlineISO(data.due)) <= Date.now()) {
-      setCreateError("마감 시각이 지났어요. 이전 단계에서 마감일을 다시 골라주세요.");
+    if (!first || !data.due) return;
+    const issue = deadlineError(deadline, first, timeRange.s);
+    if (issue) {
+      setCreateError(issue);
       return;
     }
     setCreating(true);
     setCreateError(null);
     try {
-      const tr = data.range === "custom"
-        ? { s: data.customStart, e: data.customEnd }
-        : (RANGE_TIME[data.range] ?? RANGE_TIME.evening);
       const useDates = data.useSpecificDates && data.selectedDates.length > 0;
       const res = await createMeeting({
         title: data.name.trim(),
@@ -232,10 +245,10 @@ export default function WizardPage() {
         category: KIND_TO_CAT[data.kind],
         startDate: toYMD(data.from!),
         endDate: toYMD(data.to!),
-        availableStartTime: tr.s,
-        availableEndTime: tr.e,
+        availableStartTime: timeRange.s,
+        availableEndTime: timeRange.e,
         durationHours: data.duration,
-        responseDeadline: toDeadlineISO(data.due),
+        responseDeadline: deadline,
         // 특정 날짜 모드면 선택한 날짜만 슬롯 생성(범위는 그대로 30일 상한·마감 기준).
         ...(useDates ? { dates: data.selectedDates } : {}),
       });
@@ -336,9 +349,6 @@ export default function WizardPage() {
         <>
           <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
             {(() => {
-              const now = toZonedTime(new Date(), "Asia/Seoul");
-              const today = startOfDay(now);
-              const minDue = now.getHours() === 23 && now.getMinutes() === 59 ? addDays(today, 1) : today;
               const maxEnd = data.from && addDays(data.from, 29);
               return (
                 <>
@@ -428,13 +438,20 @@ export default function WizardPage() {
                     <DatePicker
                       label="응답 수집 마감일"
                       value={data.due}
-                      onChange={(d) => set({ due: d })}
+                      onChange={(d) => { set({ due: d }); setDueTime(""); }}
                       placeholder="마감일 선택"
                       fromDate={minDue}
-                      toDate={data.to}
-                      disabled={!data.to}
+                      toDate={first}
+                      disabled={!data.to || !first}
+                      error={!!data.due && !!first && data.due > first}
                     />
-                    <div className="t-cap">후보 기간 종료일까지 선택할 수 있어요. 선택한 날 밤 11시 59분(한국 시간)에 마감돼요.</div>
+                    {first && first < minDue
+                      ? <p role="alert" className="t-cap">마감할 시간이 남아 있지 않아요. 후보 날짜를 다시 골라주세요.</p>
+                      : data.due && first && (data.due > first || data.due < minDue)
+                      ? <p role="alert" className="t-cap">오늘부터 첫 후보일 사이로 마감일을 다시 골라주세요.</p>
+                      : <div className="t-cap">{sameDay
+                        ? "첫 후보일에 마감하려면 다음 단계에서 시작 전 마감 시각을 골라주세요."
+                        : "첫 후보일 전에는 밤 11시 59분(한국 시간)에 마감돼요. 첫 후보일에는 마감 시각을 직접 정할 수 있어요."}</div>}
                   </div>
                 </>
               );
@@ -443,7 +460,7 @@ export default function WizardPage() {
           <div className="bottom-bar">
             <Button
               block primary
-              disabled={!data.from || !data.to || !data.due || (data.useSpecificDates && data.selectedDates.length === 0)}
+              disabled={!data.from || !data.to || !first || !data.due || data.due > first || data.due < minDue}
               onClick={handleNext}
             >다음</Button>
           </div>
@@ -520,11 +537,15 @@ export default function WizardPage() {
                 )}
               </div>
             </Section>
+            {sameDay && <DeadlineTime value={dueTime} startTime={timeRange.s}
+              onChange={(time) => { setDueTime(time); setCreateError(null); }}
+              error={timeError} />}
           </div>
           <div className="bottom-bar">
-            {createError && <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", textAlign: "center", margin: 0 }}>{createError}</p>}
+            {!sameDay && timeError && <p role="alert" className="t-cap">{timeError} 이전 단계에서 마감일을 다시 골라주세요.</p>}
+            {createError && !timeError && <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", textAlign: "center", margin: 0 }}>{createError}</p>}
             {invalidTime && <p role="alert" className="t-cap">같은 날 안에서 {data.duration || 1}시간 이상 이어지는 시간대를 골라주세요.</p>}
-            <Button block primary disabled={!data.duration || !data.range || invalidTime || creating} onClick={handleNext}>
+            <Button block primary disabled={!data.duration || !data.range || invalidTime || !!timeError || creating} onClick={handleNext}>
               {creating ? "생성 중…" : "모임 만들기"}
             </Button>
           </div>
@@ -580,7 +601,7 @@ export default function WizardPage() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 <div><div className="t-cap">조율 기간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.from ? data.from.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "6.1"} — {data.to ? data.to.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "6.14"}</div></div>
                 <div><div className="t-cap">소요 시간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.duration}시간</div></div>
-                <div><div className="t-cap">응답 마감</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.due ? data.due.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "–"}</div></div>
+                <div><div className="t-cap">응답 마감</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.due ? data.due.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "–"} {cutoffTime}</div></div>
               </div>
             </div>
           </div>

@@ -2,18 +2,15 @@
 
 import { useState, useEffect, useRef } from "react";
 import { addDays, differenceInCalendarDays, eachDayOfInterval, startOfDay } from "date-fns";
-import { toZonedTime } from "date-fns-tz";
+import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import { Button } from "@/components/primitives";
+import { DeadlineTime } from "@/components/meeting/DeadlineTime";
+import { deadlineError, deadlineISO, firstCandidate, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
 import { fetchSlots } from "@/lib/availability";
 import { getApiErrorMessage } from "@/lib/errors";
 import { updateMeeting } from "@/lib/meetings";
 import type { MeetingCategory, MeetingDetail } from "@whenwe/types";
-
-function toYMD(d: Date) { return d.toLocaleDateString("sv"); }
-// 마감은 생성 위저드와 동일하게 "선택일 23:59 KST" 정책. 전체 교체라 마감일을
-// 건드리지 않아도 시각은 23:59 로 정규화된다(생성도 항상 23:59 라 실데이터는 동일).
-function toDeadlineISO(d: Date) { return `${toYMD(d)}T23:59:00+09:00`; }
 
 const CATEGORIES: { id: MeetingCategory; label: string }[] = [
   { id: "FRIEND", label: "친구 모임" },
@@ -38,6 +35,7 @@ export function MeetingEditModal({
   const [from, setFrom] = useState<Date | undefined>(new Date(`${meeting.startDate}T00:00:00`));
   const [to, setTo] = useState<Date | undefined>(new Date(`${meeting.endDate}T00:00:00`));
   const [due, setDue] = useState<Date | undefined>(() => startOfDay(toZonedTime(meeting.responseDeadline, "Asia/Seoul")));
+  const [dueTime, setDueTime] = useState(() => formatInTimeZone(meeting.responseDeadline, "Asia/Seoul", "HH:mm"));
   const [specificDates, setSpecificDates] = useState<string[] | null>(null);
   const [datesLoading, setDatesLoading] = useState(true);
   const [datesError, setDatesError] = useState(false);
@@ -81,7 +79,14 @@ export function MeetingEditModal({
   const dateOptions = from && to ? eachDayOfInterval({ start: from, end: to }).map(toYMD) : [];
   const dates = specificDates?.filter((date) => dateOptions.includes(date));
   const validTime = parseInt(endTime, 10) - parseInt(startTime, 10) >= duration;
-  const valid = title.trim().length >= 2 && !!from && !!to && !!due && due >= minDue && due <= to
+  const first = firstCandidate(from, dates);
+  const sameDay = !!first && !!due && due.getTime() === first.getTime();
+  const deadline = due ? deadlineISO(due, dueTime) : "";
+  const timeError = first && due && validTime && !datesLoading
+    ? due > first ? "첫 후보일 또는 그 이전으로 마감일을 바꿔 주세요."
+      : deadlineError(deadline, first, startTime, new Date().getTime())
+    : null;
+  const valid = title.trim().length >= 2 && !!from && !!to && !!first && !!due && !timeError
     && !datesLoading && !datesError && dates?.length !== 0 && validTime;
 
   function changePeriod(start?: Date, end?: Date) {
@@ -93,8 +98,9 @@ export function MeetingEditModal({
 
   const handleSave = async () => {
     if (!valid || saving) return;
-    if (Date.parse(toDeadlineISO(due)) <= new Date().getTime()) {
-      setError("마감 시각이 지났어요. 마감일을 다시 골라주세요.");
+    const issue = deadlineError(deadline, first, startTime);
+    if (issue) {
+      setError(issue);
       return;
     }
     setSaving(true);
@@ -109,7 +115,7 @@ export function MeetingEditModal({
         availableStartTime: startTime,
         availableEndTime: endTime,
         durationHours: duration,
-        responseDeadline: toDeadlineISO(due),
+        responseDeadline: deadline,
         ...(dates ? { dates } : {}),
       });
       onUpdated(updated);
@@ -225,8 +231,17 @@ export function MeetingEditModal({
         ))}
         {field("응답 마감일", (
           <>
-            <DatePicker label="응답 마감일" value={due} onChange={setDue} fromDate={minDue} toDate={to} disabled={!to} placeholder="마감일 (종료일까지)" />
-            <span className="t-cap">후보 기간 종료일까지 선택할 수 있어요. 선택한 날 밤 11시 59분(한국 시간)에 마감돼요.</span>
+            <DatePicker label="응답 마감일" value={due} onChange={(date) => {
+              setDue(date);
+              setDueTime(date && first && date.getTime() === first.getTime() ? "" : "23:59");
+              setError(null);
+            }} fromDate={minDue} toDate={first} disabled={!to || !first || datesLoading} placeholder="마감일 선택" />
+            {sameDay || (due && first && due < first && dueTime !== "23:59")
+              ? <DeadlineTime value={dueTime} onChange={(time) => { setDueTime(time); setError(null); }}
+                  startTime={startTime} error={timeError} />
+              : <span className="t-cap" role={timeError ? "alert" : undefined}>
+                {timeError ?? "첫 후보일 전에는 밤 11시 59분(한국 시간)에 마감돼요. 첫 후보일에는 마감 시각을 직접 정할 수 있어요."}
+              </span>}
           </>
         ))}
 
