@@ -42,7 +42,7 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--color-text-2)", letterSpacing: "0.04em" }}>
-              {meeting.category === "friend" ? "친구" : meeting.category === "study" ? "스터디" : "비즈니스"}
+              {meeting.category === "friend" ? "친구 모임" : meeting.category === "study" ? "스터디" : "비즈니스"}
             </div>
             <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: "-0.025em", marginTop: 1 }}>
               {meeting.title}
@@ -79,7 +79,7 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
             fontSize: 13, fontWeight: 700, color: "var(--color-maybe-text)",
             display: "flex", alignItems: "center", justifyContent: "space-between",
           }}>
-            모든 응답이 모였어요. 지금 확정해보세요.
+            {interactive && meeting.responseCount ? "응답이 마감됐어요. 추천 시간을 확인해 보세요." : "응답이 마감됐어요."}
             <ChevronRight size={16} color="var(--color-maybe-text)" />
           </div>
         )}

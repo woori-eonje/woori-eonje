@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, TopBar } from "@/components/primitives";
+import { getApiErrorMessage } from "@/lib/errors";
 import { ApiError, getToken } from "@/lib/api";
 import { getMe, withdraw } from "@/lib/auth";
 import type { AuthUser } from "@whenwe/types";
@@ -34,7 +36,7 @@ export default function SettingsPage() {
       if (e instanceof ApiError && e.code === "INVALID_CREDENTIALS") {
         setError("비밀번호가 올바르지 않아요.");
       } else {
-        setError(e instanceof ApiError ? e.message : "회원 탈퇴를 처리하지 못했어요.");
+        setError(getApiErrorMessage(e, "회원 탈퇴를 처리하지 못했어요."));
       }
       setDeleting(false);
     }
@@ -48,6 +50,12 @@ export default function SettingsPage() {
           <div className="t-cap" style={{ fontWeight: 800, marginBottom: 8 }}>내 계정</div>
           <div style={{ fontSize: 16, fontWeight: 800 }}>{user?.nickname ?? "불러오는 중…"}</div>
           <div className="t-body2" style={{ marginTop: 2 }}>{user?.email ?? ""}</div>
+        </section>
+
+        <section className="card tight">
+          <h2 className="t-h3">비밀번호 재설정</h2>
+          <p className="t-body2" style={{ margin: "8px 0 14px" }}>가입한 이메일로 재설정 링크를 받아 비밀번호를 바꿀 수 있어요.</p>
+          <Link className="btn outline block" href="/forgot-password">비밀번호 재설정하기</Link>
         </section>
 
         <section className="card" style={{ borderColor: "#FCA5A5" }}>

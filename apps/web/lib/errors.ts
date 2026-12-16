@@ -1,6 +1,12 @@
 import { ApiError } from "./api";
 
 const ERROR_MESSAGES: Record<string, string> = {
+  RESPONSE_ALREADY_EXISTS: "이미 제출된 응답이 있어 모임을 수정할 수 없어요.",
+  INVITE_TOKEN_EXPIRED: "응답이 마감되어 초대 링크가 만료됐어요.",
+  INVITE_TOKEN_INVALID: "유효하지 않은 초대 링크예요.",
+  AVAILABILITY_REQUIRED: "시간을 하나 이상 선택해 주세요.",
+  PARTICIPANT_LOGIN_RATE_LIMITED: "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.",
+  VALIDATION_ERROR: "입력한 내용과 형식을 다시 확인해 주세요.",
   MEETING_NOT_FOUND: "모임을 찾을 수 없어요. 삭제되었거나 접근할 수 없는 모임일 수 있어요.",
   FORBIDDEN_MEETING_OWNER_ONLY: "모임장만 이 작업을 할 수 있어요.",
   MEETING_NOT_EDITABLE: "현재 상태에서는 모임을 수정할 수 없어요.",
@@ -17,5 +23,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
-  return ERROR_MESSAGES[error.code] ?? error.message ?? fallback;
+  if (error.status === 429) return "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.";
+  if (error.status === 404 && error.code === "INTERNAL_ERROR") return "요청한 내용을 찾을 수 없어요.";
+  return ERROR_MESSAGES[error.code] ?? fallback;
 }

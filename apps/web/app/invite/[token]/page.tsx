@@ -1,5 +1,9 @@
 // 초대 진입 — 서버 컴포넌트에서 모임 공개 정보를 fetch(SSR)하고,
 // 닉네임 입력 등 인터랙션은 client 뷰(InviteJoinView)로 분리한다.
+import Link from "next/link";
+import { formatInTimeZone } from "date-fns-tz";
+import { ko } from "date-fns/locale";
+import { notFound } from "next/navigation";
 import { Logo } from "@/components/primitives";
 import { ApiError } from "@/lib/api";
 import { fetchInvite, toInviteVM } from "@/lib/invite";
@@ -16,6 +20,7 @@ function InfoScreen({ title, body }: { title: string; body: string }) {
         <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 8, maxWidth: 320 }}>
           <h2 className="t-h2">{title}</h2>
           <p className="t-body2">{body}</p>
+          <Link className="btn outline" href="/" style={{ marginTop: 16 }}>홈으로 가기</Link>
         </div>
       </div>
     </div>
@@ -25,22 +30,13 @@ function InfoScreen({ title, body }: { title: string; body: string }) {
 const TZ = "Asia/Seoul";
 
 function fmtConfirmed(startIso: string, endIso: string): string {
-  const dateLabel = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: TZ, month: "long", day: "numeric", weekday: "short",
-  }).format(new Date(startIso));
-  const startTime = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true,
-  }).format(new Date(startIso));
-  const endTime = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true,
-  }).format(new Date(endIso));
-  return `${dateLabel} ${startTime} – ${endTime}`;
+  const start = formatInTimeZone(startIso, TZ, "M월 d일 (EEE) a h:mm", { locale: ko });
+  const end = formatInTimeZone(endIso, TZ, "a h:mm", { locale: ko });
+  return `${start} – ${end}`;
 }
 
 function ConfirmedScreen({ dto }: { dto: InvitePublic }) {
-  const startD = new Date(dto.startDate);
-  const endD = new Date(dto.endDate);
-  const dateRange = `${startD.getMonth() + 1}.${startD.getDate()} — ${endD.getMonth() + 1}.${endD.getDate()}`;
+  const dateRange = toInviteVM(dto).periodLabel;
   const confirmedLabel =
     dto.confirmedStartAt && dto.confirmedEndAt
       ? fmtConfirmed(dto.confirmedStartAt, dto.confirmedEndAt)
@@ -127,9 +123,9 @@ export default async function InviteJoinPage({ params }: { params: Promise<{ tok
   }
 
   if (!dto) {
+    if (errorKind === "invalid") notFound();
     const errorText = {
       expired: { title: "마감된 초대 링크예요", body: "응답이 마감되어 더 이상 참여할 수 없어요." },
-      invalid: { title: "유효하지 않은 초대 링크예요", body: "링크가 올바른지 다시 확인해 주세요." },
       error:   { title: "잠시 후 다시 시도해 주세요", body: "일시적인 오류로 모임 정보를 불러오지 못했어요." },
     }[errorKind];
     return <InfoScreen {...errorText} />;

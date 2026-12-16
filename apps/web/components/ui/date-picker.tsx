@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 
 interface DatePickerProps {
+  label: string;
   value?: Date;
   onChange?: (date: Date | undefined) => void;
   placeholder?: string;
@@ -19,6 +20,7 @@ interface DatePickerProps {
 }
 
 export function DatePicker({
+  label,
   value,
   onChange,
   placeholder = "날짜 선택",
@@ -29,15 +31,23 @@ export function DatePicker({
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
 
+  // 모달 내부의 달력은 브라우저의 모달 포커스 범위 안에 둔다.
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [container, setContainer] = React.useState<HTMLElement>();
   const handleSelect = (date: Date | undefined) => {
     onChange?.(date);
     if (date) setOpen(false);
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => {
+      if (next) setContainer(trigger.current?.closest("dialog") ?? undefined);
+      setOpen(next);
+    }}>
       <PopoverTrigger asChild>
         <button
+          ref={trigger}
+          aria-label={`${label} ${value ? format(value, "yyyy.MM.dd (eee)", { locale: ko }) : placeholder}`}
           type="button"
           disabled={disabled}
           className={cn(
@@ -58,9 +68,10 @@ export function DatePicker({
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent container={container} className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          defaultMonth={value ?? fromDate}
           selected={value}
           onSelect={handleSelect}
           disabled={[

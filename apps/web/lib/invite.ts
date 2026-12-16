@@ -23,9 +23,9 @@ export interface InviteVM {
   periodLabel: string;
   /** "2시간" */
   durationLabel: string;
-  /** "18:00 – 23:00" */
+  /** "오후 6:00 – 오후 11:00" */
   timeWindowLabel: string;
-  /** "6.12 (금) 23:59" */
+  /** "6.12 (금) 오후 11:59" */
   deadlineLabel: string;
 }
 
@@ -33,6 +33,12 @@ export interface InviteVM {
 function monthDay(ymd: string): string {
   const [, m, d] = ymd.split("-");
   return `${Number(m)}.${Number(d)}`;
+}
+
+function timeLabel(value: string) {
+  const [hour, minutes] = value.split(":");
+  const h = Number(hour);
+  return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${minutes}`;
 }
 
 export function toInviteVM(dto: InvitePublic): InviteVM {
@@ -43,11 +49,11 @@ export function toInviteVM(dto: InvitePublic): InviteVM {
     description: dto.description,
     periodLabel: `${monthDay(dto.startDate)} — ${monthDay(dto.endDate)}`,
     durationLabel: `${dto.durationHours}시간`,
-    timeWindowLabel: `${dto.availableStartTime} – ${dto.availableEndTime}`,
+    timeWindowLabel: `${timeLabel(dto.availableStartTime)} – ${timeLabel(dto.availableEndTime)}`,
     deadlineLabel: formatInTimeZone(
       dto.responseDeadline,
       TZ,
-      "M.d (EEE) HH:mm",
+      "M.d (EEE) a h:mm",
       { locale: ko },
     ),
   };

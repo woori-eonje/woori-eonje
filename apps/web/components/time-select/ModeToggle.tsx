@@ -21,6 +21,9 @@ export function ModeToggle({ value, onChange }: ModeToggleProps) {
           key={s}
           role="tab"
           aria-selected={value === s}
+          style={value === "unavail" && value === s ? {
+            background: "var(--color-error-soft)", borderColor: "var(--color-accent)", color: "#B13446",
+          } : undefined}
           className={value === s ? `on ${s}` : ""}
           onClick={() => onChange(s)}
         >
