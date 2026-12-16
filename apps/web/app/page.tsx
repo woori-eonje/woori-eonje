@@ -1,31 +1,30 @@
-"use client";
-
-import { useState, useEffect } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Logo } from "@/components/primitives";
 import { Share, Clock, CalendarCheck, PlusCircle } from "@/components/icons";
-import { getToken } from "@/lib/api";
+import { site, siteOpenGraph } from "@/lib/site";
+import { LandingPrompt } from "./LandingPrompt";
 
-const KICKERS = [
-  "친구랑 만날까",
-  "여행 떠나지",
-  "팀이랑 회의해",
-  "스터디 모일까",
-];
+export const metadata: Metadata = {
+  title: site.title,
+  alternates: { canonical: "/" },
+  robots: { index: process.env.VERCEL_ENV !== "preview", follow: true },
+  openGraph: { ...siteOpenGraph, url: "/" },
+};
+
+const website = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: site.name,
+  alternateName: "우리언제",
+  url: `${site.url}/`,
+  inLanguage: "ko-KR",
+};
 
 export default function LandingPage() {
-  const router = useRouter();
-  const [idx, setIdx] = useState(0);
-
-  useEffect(() => {
-    if (getToken()) { router.replace("/meetings"); return; }
-    const t = setTimeout(() => setIdx((i) => (i + 1) % KICKERS.length), 2200);
-    return () => clearTimeout(t);
-  }, [idx, router]);
-
   return (
     <div className="screen white" style={{ background: "var(--color-bg)" }}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(website) }} />
       {/* Header */}
       <div
         style={{
@@ -42,7 +41,7 @@ export default function LandingPage() {
         </Link>
       </div>
 
-      <div
+      <main
         className="scroll"
         style={{
           display: "flex",
@@ -94,60 +93,7 @@ export default function LandingPage() {
             <path d="M0 36 Q0 0 28 0 Q56 0 56 36 Z" fill="#E6DBF7" />
           </svg>
 
-          {/* Rolling kicker */}
-          <div
-            aria-live="polite"
-            style={{
-              display: "inline-flex",
-              alignItems: "baseline",
-              fontSize: 13,
-              fontWeight: 700,
-              letterSpacing: "-0.015em",
-              color: "var(--color-text-2)",
-              background: "var(--color-bg-2)",
-              padding: "5px 12px",
-              borderRadius: 999,
-              marginBottom: 16,
-              whiteSpace: "nowrap",
-              maxWidth: "100%",
-            }}
-          >
-            <span style={{ color: "var(--color-text-muted)" }}>
-              우리 언제,&nbsp;
-            </span>
-            <span
-              className="roll-mask"
-              style={{ height: "1.2em", lineHeight: 1.2 }}
-            >
-              <span
-                className="roll-track"
-                style={{ transform: `translateY(-${idx * 1.2}em)` }}
-              >
-                {KICKERS.map((k, i) => (
-                  <span
-                    key={i}
-                    className="roll-line"
-                    style={{
-                      height: "1.2em",
-                      lineHeight: 1.2,
-                      color: "var(--color-text)",
-                    }}
-                  >
-                    {k}
-                  </span>
-                ))}
-              </span>
-            </span>
-            <span
-              style={{
-                color: "var(--color-accent)",
-                fontWeight: 800,
-                marginLeft: 1,
-              }}
-            >
-              ?
-            </span>
-          </div>
+          <LandingPrompt />
 
           {/* Headline */}
           <h1
@@ -284,7 +230,7 @@ export default function LandingPage() {
           <br />
           받은 초대 링크를 열면 로그인 없이 닉네임과 PIN으로 참여할 수 있어요.
         </div>
-      </div>
+      </main>
 
       {/* Bottom CTA */}
       <div className="bottom-bar">
