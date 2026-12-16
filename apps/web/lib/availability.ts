@@ -12,7 +12,7 @@ import type {
   SubmitAvailabilityResponse,
 } from "@whenwe/types";
 import type { SlotState } from "@/types/meeting";
-import { apiGet, apiPost, authGet, authPost } from "./api";
+import { ApiError, apiGet, apiPost, authGet, authPost } from "./api";
 
 const TZ = "Asia/Seoul";
 
@@ -30,7 +30,7 @@ const FROM_API: Record<AvailabilityStatus, SlotState> = {
 
 export interface DaySlot {
   slotId: number;
-  /** "오후 6:00" */
+  /** "오후 6–7시" */
   timeLabel: string;
 }
 export interface DayGroup {
@@ -63,9 +63,13 @@ export function groupSlotsByDay(slots: Slot[]): DayGroup[] {
       };
       map.set(dateKey, g);
     }
+    const start = formatInTimeZone(s.startAt, TZ, "a h", { locale: ko });
+    const end = formatInTimeZone(s.endAt, TZ, "a h", { locale: ko });
+    const [period] = start.split(" ");
+    const [endPeriod, endHour] = end.split(" ");
     g.slots.push({
       slotId: s.slotId,
-      timeLabel: formatInTimeZone(s.startAt, TZ, "a h:mm", { locale: ko }),
+      timeLabel: period === endPeriod ? `${start}–${endHour}시` : `${start}시 – ${end}시`,
     });
   }
   return [...map.values()];
@@ -131,6 +135,7 @@ export async function fetchSlotWindows(
 export async function fetchMyPicks(
   meetingId: number,
   editToken: string | null,
+  participantId: number,
 ): Promise<Record<number, SlotState>> {
   const path = `/api/meetings/${meetingId}/availability/me`;
   const me = editToken !== null
@@ -138,6 +143,9 @@ export async function fetchMyPicks(
         "X-Participant-Edit-Token": editToken,
       })
     : await authGet<MyAvailability>(path);
+  if (me.participantId !== participantId) {
+    throw new ApiError("PARTICIPANT_EDIT_TOKEN_INVALID", "참여 정보가 바뀌었어요. 초대 링크에서 다시 참여해 주세요.", 401);
+  }
   const picks: Record<number, SlotState> = {};
   for (const it of me.items) picks[it.slotId] = FROM_API[it.status];
   return picks;

@@ -27,11 +27,15 @@ export function TimeSlot({ windowKey, time, state, onTap }: TimeSlotProps) {
       className={`slot ${cls}`}
       data-window-key={windowKey}
       onClick={onTap}
+      aria-pressed={state !== null}
+      style={state === "unavail" ? {
+        background: "var(--color-error-soft)", borderColor: "var(--color-accent)", color: "#B13446",
+      } : undefined}
       aria-label={`${time} ${state ? STATE_INFO[state].short : "선택 안 함"}`}
     >
       <span>{time}</span>
       {tag
-        ? <span className="tag">{tag}</span>
+        ? <span className="tag" style={state === "unavail" ? { background: "var(--color-accent-soft)", color: "#B13446" } : undefined}>{tag}</span>
         : <span className="tag" style={{ opacity: 0.5 }}>—</span>
       }
     </button>
