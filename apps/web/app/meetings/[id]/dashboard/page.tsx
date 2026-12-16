@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState, useMemo, useEffect, useCallback } from "react";
+import { use, useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
@@ -620,7 +620,6 @@ function RequiredParticipantsPanel({
       await deleteParticipant(meetingId, deleteTarget.participantId);
       setParticipants((current) => current?.filter((p) => p.participantId !== deleteTarget.participantId) ?? current);
       setDeleteTarget(null);
-      onRecommendationsChanged();
       onParticipantsChanged();
     } catch (error) {
       setDeleteError(getApiErrorMessage(error, "참여자를 삭제하지 못했어요."));
@@ -836,7 +835,7 @@ function RecommendationsTab({
   const [selected, setSelected] = useState(1);
   const [view, setView] = useState<"list" | "calendar">("list");
   const [confirming, setConfirming] = useState(false);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<{ recommendationId: number; message: string } | null>(null);
   const router = useRouter();
 
   if (error) {
@@ -883,10 +882,16 @@ function RecommendationsTab({
       onConfirmed();
       router.push(`/meetings/${meetingId}/confirmed`);
     } catch (e) {
-      setConfirmError(e instanceof ApiError ? e.message : "확정 중 오류가 생겼어요.");
+      setConfirmError({
+        recommendationId: rec.recommendationId,
+        message: getApiErrorMessage(e, "확정 중 오류가 생겼어요."),
+      });
       setConfirming(false);
     }
   };
+  const confirmAlert = confirmError?.recommendationId === rec.recommendationId && (
+    <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", margin: "0 0 8px" }}>{confirmError.message}</p>
+  );
 
   return (
     <div>
@@ -905,6 +910,7 @@ function RecommendationsTab({
               <div style={{ fontSize: 15, fontWeight: 800, margin: "4px 0 12px" }}>
                 {formatInTimeZone(rec.startAt, TZ, "M.d (EEE)", { locale: ko })} {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
               </div>
+              {confirmAlert}
               <Button block primary disabled={confirming} onClick={handleConfirmRecommendation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
               </Button>
@@ -947,6 +953,7 @@ function RecommendationsTab({
               )}
             </div>
             <div className="recommendation-primary-action" style={{ marginTop: 16 }}>
+              {confirmAlert}
               <Button block primary disabled={confirming} onClick={handleConfirmRecommendation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
               </Button>
@@ -958,12 +965,6 @@ function RecommendationsTab({
           <div className="card tight" style={{ padding: 20 }}>
             <h3 className="t-h3">이 시간의 참여자</h3>
             <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />
-          </div>
-        )}
-        {voteDetailsError && (
-          <div className="card tight" style={{ padding: 20 }}>
-            <p role="alert" className="t-body2" style={{ marginBottom: 10 }}>참여자 상세를 불러오지 못했어요.</p>
-            <Button onClick={onVoteDetailsRetry}>다시 시도</Button>
           </div>
         )}
 
@@ -1017,6 +1018,12 @@ function RecommendationsTab({
             <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />
           </div>
         )}
+        {voteDetailsError && (
+          <div className="card tight" style={{ padding: 20 }}>
+            <p role="alert" className="t-body2" style={{ marginBottom: 10 }}>참여자 상세를 불러오지 못했어요.</p>
+            <Button onClick={onVoteDetailsRetry}>다시 시도</Button>
+          </div>
+        )}
       </div>
 
       {/* RIGHT — 확정 패널 */}
@@ -1028,7 +1035,7 @@ function RecommendationsTab({
             {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
           </h3>
           <p className="t-cap" style={{ marginBottom: 14 }}>{fmtDateLabel(rec.startAt)}</p>
-          {confirmError && <p style={{ fontSize: 13, color: "var(--color-accent)", margin: "0 0 8px" }}>{confirmError}</p>}
+          {confirmAlert}
           <Button
             block primary
             disabled={confirming}
@@ -1108,8 +1115,16 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     fetchAggregate();
   }, [fetchAggregate]);
 
+  const voteRequest = useRef(0);
   const fetchVoteDetails = useCallback(() => {
-    getVoteDetails(mid).then(setVoteDetails).catch(() => setVoteDetailsError(true));
+    const request = ++voteRequest.current;
+    getVoteDetails(mid)
+      .then((details) => {
+        if (request === voteRequest.current) setVoteDetails(details);
+      })
+      .catch(() => {
+        if (request === voteRequest.current) setVoteDetailsError(true);
+      });
   }, [mid]);
 
   const loadVoteDetails = useCallback(() => {
@@ -1118,12 +1133,17 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     fetchVoteDetails();
   }, [fetchVoteDetails]);
 
+  // 필수 참석자를 바꾸면 추천 ID가 새로 발급되므로 상세도 함께 갱신한다.
+  const refreshRecommendations = useCallback(() => {
+    loadRecommendations();
+    loadVoteDetails();
+  }, [loadRecommendations, loadVoteDetails]);
+
   const refreshParticipantData = useCallback(() => {
     fetchMeeting();
     loadAggregate();
-    loadRecommendations();
-    loadVoteDetails();
-  }, [fetchMeeting, loadAggregate, loadRecommendations, loadVoteDetails]);
+    refreshRecommendations();
+  }, [fetchMeeting, loadAggregate, refreshRecommendations]);
 
   useEffect(() => {
     if (!getToken()) { router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`); return; }
@@ -1168,10 +1188,10 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
                 voteDetails={voteDetails}
                 voteDetailsError={voteDetailsError}
                 error={recsError}
-                onRetry={loadRecommendations}
+                onRetry={refreshRecommendations}
                 onVoteDetailsRetry={loadVoteDetails}
                 onConfirmed={() => setRecs([])}
-                onRecommendationsChanged={loadRecommendations}
+                onRecommendationsChanged={refreshRecommendations}
                 onParticipantsChanged={refreshParticipantData}
               />
             )}

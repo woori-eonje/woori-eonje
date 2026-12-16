@@ -8,6 +8,7 @@ import { TimeSlot } from "@/components/time-select/TimeSlot";
 import { ModeToggle } from "@/components/time-select/ModeToggle";
 import type { SlotState } from "@/types/meeting";
 import { ApiError } from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errors";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
 import { loadParticipant, type StoredParticipant } from "@/lib/participant";
 import {
@@ -30,7 +31,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const { token } = use(params);
   const router = useRouter();
 
-  const [vm, setVm] = useState<InviteVM | null>(null);
+  const [vm, setVm] = useState<(InviteVM & { deadlineMs: number }) | null>(null);
   const [participant, setParticipant] = useState<StoredParticipant | null>(null);
   const [days, setDays] = useState<DayGroup[]>([]);
   const [activeDate, setActiveDate] = useState<string>("");
@@ -39,7 +40,9 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [closed, setClosed] = useState(false);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -58,11 +61,18 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       return;
     }
     setLoading(true);
-    setError(null);
+    setLoadError(null);
+    setSubmitError(null);
+    setClosed(false);
     try {
       const inviteDto = await fetchInvite(token);
-      if (inviteDto.status === "CONFIRMED") {
+      if (inviteDto.status !== "COLLECTING") {
         router.replace(`/invite/${token}`);
+        return;
+      }
+      const deadlineMs = Date.parse(inviteDto.responseDeadline);
+      if (Date.now() >= deadlineMs) {
+        setClosed(true);
         return;
       }
       const invite = toInviteVM(inviteDto);
@@ -71,7 +81,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         fetchMyPicks(invite.meetingId, p.editToken),
       ]);
       setParticipant(p);
-      setVm(invite);
+      setVm({ ...invite, deadlineMs });
       setDays(dayGroups);
       setActiveDate(dayGroups[0]?.dateKey ?? "");
       setPicks(myPicks);
@@ -82,7 +92,11 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         router.replace(`/login?redirect=${encodeURIComponent(`/invite/${token}/time-select`)}`);
         return;
       }
-      setError("시간 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+      if (e instanceof ApiError && e.code === "INVITE_TOKEN_EXPIRED") {
+        setClosed(true);
+        return;
+      }
+      setLoadError(getApiErrorMessage(e, "시간 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."));
     } finally {
       setLoading(false);
     }
@@ -93,6 +107,24 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!vm || closed) return;
+    // 긴 조율 기간에도 브라우저 타이머의 최대 지연 시간을 넘기지 않는다.
+    let timer: number;
+    const checkDeadline = () => {
+      window.clearTimeout(timer);
+      const remaining = vm.deadlineMs - Date.now();
+      if (remaining <= 0) setClosed(true);
+      else timer = window.setTimeout(checkDeadline, Math.min(remaining, 86_400_000));
+    };
+    checkDeadline();
+    document.addEventListener("visibilitychange", checkDeadline);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkDeadline);
+    };
+  }, [vm, closed]);
 
   // 참여자는 1시간 슬롯 단위로 응답하고, 백엔드가 소요시간만큼 연속 가능한 구간을 계산한다.
   const summary = useMemo(() => {
@@ -245,8 +277,12 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
   const handleSubmit = async () => {
     if (summary.total === 0 || submitting || !vm || !participant) return;
+    if (closed || Date.now() >= vm.deadlineMs) {
+      setClosed(true);
+      return;
+    }
     setSubmitting(true);
-    setError(null);
+    setSubmitError(null);
     try {
       await submitAvailability(vm.meetingId, participant.editToken, participant.participantId, picks);
       router.push(`/invite/${token}/submitted`);
@@ -255,15 +291,12 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         router.replace(`/login?redirect=${encodeURIComponent(`/invite/${token}/time-select`)}`);
         return;
       }
-      if (e instanceof ApiError && e.code === "AVAILABILITY_REQUIRED") {
-        setError("시간을 하나 이상 선택해 주세요.");
-        setSubmitting(false);
+      setSubmitting(false);
+      if (e instanceof ApiError && e.code === "RESPONSE_DEADLINE_PASSED") {
+        setClosed(true);
         return;
       }
-      setError(
-        e instanceof ApiError ? e.message : "제출에 실패했어요. 잠시 후 다시 시도해 주세요.",
-      );
-      setSubmitting(false);
+      setSubmitError(getApiErrorMessage(e, "제출에 실패했어요. 잠시 후 다시 시도해 주세요."));
     }
   };
 
@@ -277,17 +310,18 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     );
   }
 
-  if (error || !vm) {
+  if ((closed && !submitting) || loadError || !vm) {
     return (
       <div className="screen white">
         <div className="scroll" style={{ padding: "48px 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 16, textAlign: "center" }}>
-          <p className="t-body2">{error ?? "시간 정보를 불러오지 못했어요."}</p>
-          <button
-            className="btn outline"
-            onClick={() => { void load(); }}
-          >
-            다시 시도
-          </button>
+          <p role="alert" className="t-body2">
+            {closed ? "응답이 마감되어 더 이상 제출할 수 없어요." : loadError ?? "시간 정보를 불러오지 못했어요."}
+          </p>
+          {!closed && (
+            <button className="btn outline" onClick={() => { void load(); }}>
+              다시 시도
+            </button>
+          )}
           <button
             style={{ background: "transparent", border: "none", color: "var(--color-text-muted)", fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}
             onClick={() => router.push(`/invite/${token}`)}
@@ -441,8 +475,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
       {/* Sticky bottom CTA */}
       <div className="bottom-bar">
-        {error && (
-          <div className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>{error}</div>
+        {submitError && (
+          <div role="alert" className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>{submitError}</div>
         )}
         <div className="summary">
           <span>선택한 시간 <b>{summary.total}개</b></span>
