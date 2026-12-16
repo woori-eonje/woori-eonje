@@ -37,6 +37,9 @@ export default function LandingPage() {
         }}
       >
         <Logo size={28} />
+        <Link href="/login" style={{ marginLeft: "auto", padding: "8px 0", fontWeight: 700, fontSize: 14, color: "var(--color-primary)" }}>
+          로그인
+        </Link>
       </div>
 
       <div
@@ -277,11 +280,9 @@ export default function LandingPage() {
             color: "var(--color-primary)",
           }}
         >
-          모두의 가능한 시간을 모아,
+          <strong style={{ fontWeight: 800 }}>모임에 초대받았나요?</strong>
           <br />
-          <strong style={{ fontWeight: 800 }}>
-            가장 잘 맞는 시간을 찾아주는 모임 조율 서비스
-          </strong>
+          받은 초대 링크를 열면 로그인 없이 닉네임과 PIN으로 참여할 수 있어요.
         </div>
       </div>
 
