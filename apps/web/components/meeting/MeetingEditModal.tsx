@@ -1,19 +1,19 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { addDays, differenceInCalendarDays, eachDayOfInterval, startOfDay } from "date-fns";
+import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import { Button } from "@/components/primitives";
+import { DeadlineTime } from "@/components/meeting/DeadlineTime";
+import { deadlineError, deadlineISO, firstCandidate, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
+import { fetchSlots } from "@/lib/availability";
 import { getApiErrorMessage } from "@/lib/errors";
 import { updateMeeting } from "@/lib/meetings";
 import type { MeetingCategory, MeetingDetail } from "@whenwe/types";
 
-function toYMD(d: Date) { return d.toLocaleDateString("sv"); }
-// 마감은 생성 위저드와 동일하게 "선택일 23:59 KST" 정책. 전체 교체라 마감일을
-// 건드리지 않아도 시각은 23:59 로 정규화된다(생성도 항상 23:59 라 실데이터는 동일).
-function toDeadlineISO(d: Date) { return `${toYMD(d)}T23:59:00+09:00`; }
-
 const CATEGORIES: { id: MeetingCategory; label: string }[] = [
-  { id: "FRIEND", label: "친구" },
+  { id: "FRIEND", label: "친구 모임" },
   { id: "STUDY", label: "스터디" },
   { id: "BUSINESS", label: "비즈니스" },
 ];
@@ -34,29 +34,75 @@ export function MeetingEditModal({
   const [category, setCategory] = useState<MeetingCategory>(meeting.category);
   const [from, setFrom] = useState<Date | undefined>(new Date(`${meeting.startDate}T00:00:00`));
   const [to, setTo] = useState<Date | undefined>(new Date(`${meeting.endDate}T00:00:00`));
-  const [due, setDue] = useState<Date | undefined>(new Date(meeting.responseDeadline));
+  const [due, setDue] = useState<Date | undefined>(() => startOfDay(toZonedTime(meeting.responseDeadline, "Asia/Seoul")));
+  const [dueTime, setDueTime] = useState(() => formatInTimeZone(meeting.responseDeadline, "Asia/Seoul", "HH:mm"));
+  const [specificDates, setSpecificDates] = useState<string[] | null>(null);
+  const [datesLoading, setDatesLoading] = useState(true);
+  const [datesError, setDatesError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [startTime, setStartTime] = useState(meeting.availableStartTime);
   const [endTime, setEndTime] = useState(meeting.availableEndTime);
   const [duration, setDuration] = useState(meeting.durationHours);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ESC 로 닫기(저장 중 제외).
+  // 상세 조회에는 특정 날짜 목록이 없어 기존 슬롯에서 복원한다.
+  // 목록을 확인하기 전에는 저장(모든 날짜 슬롯 재생성)을 허용하지 않는다.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [saving, onClose]);
+    let active = true;
+    fetchSlots(meeting.meetingId)
+      .then((days) => {
+        if (!active) return;
+        if (days.length === 0) {
+          setDatesError(true);
+          return;
+        }
+        const count = differenceInCalendarDays(meeting.endDate, meeting.startDate) + 1;
+        setSpecificDates(days.length < count ? days.map((day) => day.dateKey) : null);
+      })
+      .catch(() => { if (active) setDatesError(true); })
+      .finally(() => { if (active) setDatesLoading(false); });
+    return () => { active = false; };
+  }, [meeting.meetingId, meeting.startDate, meeting.endDate, retry]);
 
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const maxEnd = from ? new Date(from.getTime() + 29 * 86400000) : undefined;
-  const maxDue = from ? new Date(from.getTime() - 86400000) : undefined;
-  const valid = title.trim().length >= 2 && !!from && !!to && !!due;
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
+
+  const now = toZonedTime(new Date(), "Asia/Seoul");
+  const today = startOfDay(now);
+  const minDue = now.getHours() === 23 && now.getMinutes() === 59 ? addDays(today, 1) : today;
+  const maxEnd = from && addDays(from, 29);
+  const dateOptions = from && to ? eachDayOfInterval({ start: from, end: to }).map(toYMD) : [];
+  const dates = specificDates?.filter((date) => dateOptions.includes(date));
+  const validTime = parseInt(endTime, 10) - parseInt(startTime, 10) >= duration;
+  const first = firstCandidate(from, dates);
+  const sameDay = !!first && !!due && due.getTime() === first.getTime();
+  const deadline = due ? deadlineISO(due, dueTime) : "";
+  const timeError = first && due && validTime && !datesLoading
+    ? due > first ? "첫 후보일 또는 그 이전으로 마감일을 바꿔 주세요."
+      : deadlineError(deadline, first, startTime, new Date().getTime())
+    : null;
+  const valid = title.trim().length >= 2 && !!from && !!to && !!first && !!due && !timeError
+    && !datesLoading && !datesError && dates?.length !== 0 && validTime;
+
+  function changePeriod(start?: Date, end?: Date) {
+    const nextEnd = start && end && end >= start && end <= addDays(start, 29) ? end : undefined;
+    setFrom(start);
+    setTo(nextEnd);
+    if (!nextEnd || (due && due > nextEnd)) setDue(undefined);
+  }
 
   const handleSave = async () => {
     if (!valid || saving) return;
+    const issue = deadlineError(deadline, first, startTime);
+    if (issue) {
+      setError(issue);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -64,12 +110,13 @@ export function MeetingEditModal({
         title: title.trim(),
         description: desc.trim() || null,
         category,
-        startDate: toYMD(from!),
-        endDate: toYMD(to!),
+        startDate: toYMD(from),
+        endDate: toYMD(to),
         availableStartTime: startTime,
         availableEndTime: endTime,
         durationHours: duration,
-        responseDeadline: toDeadlineISO(due!),
+        responseDeadline: deadline,
+        ...(dates ? { dates } : {}),
       });
       onUpdated(updated);
       onClose();
@@ -80,30 +127,28 @@ export function MeetingEditModal({
   };
 
   const field = (label: string, node: React.ReactNode) => (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <label style={{ fontSize: 13, fontWeight: 700 }}>{label}</label>
+    <div role="group" aria-label={label} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 13, fontWeight: 700 }}>{label}</span>
       {node}
     </div>
   );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-modal-title"
-      onClick={() => !saving && onClose()}
-      style={{
-        position: "fixed", inset: 0, zIndex: 200,
-        background: "rgba(0,0,0,0.4)",
-        display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+    <dialog ref={dialog} aria-labelledby="edit-modal-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!saving && !dialog.current?.querySelector('[data-state="open"]')) onClose();
       }}
+      onClick={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}
+      style={{ border: 0, padding: 0, margin: "auto", width: "min(420px, 92vw)", borderRadius: 20, color: "var(--color-text)" }}
     >
       <div
+        inert={saving}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: "var(--color-surface)", borderRadius: 20,
           padding: 24, width: "100%", maxWidth: 420,
-          maxHeight: "85vh", overflowY: "auto",
+          maxHeight: "min(85dvh, 100%)", overflowY: "auto", overscrollBehavior: "contain",
           display: "flex", flexDirection: "column", gap: 14,
           boxShadow: "0 12px 40px rgba(0,0,0,0.18)",
         }}
@@ -111,15 +156,15 @@ export function MeetingEditModal({
         <h3 id="edit-modal-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.025em" }}>모임 수정</h3>
 
         {field("모임명", (
-          <input className="input" value={title} maxLength={24} onChange={(e) => setTitle(e.target.value)} />
+          <input aria-label="모임명" className="input" value={title} maxLength={24} onChange={(e) => setTitle(e.target.value)} />
         ))}
         {field("한 줄 설명", (
-          <input className="input" value={desc} maxLength={60} onChange={(e) => setDesc(e.target.value)} placeholder="설명 (선택)" />
+          <input aria-label="한 줄 설명" className="input" value={desc} maxLength={60} onChange={(e) => setDesc(e.target.value)} placeholder="설명 (선택)" />
         ))}
         {field("모임 성격", (
           <div style={{ display: "flex", gap: 8 }}>
             {CATEGORIES.map((c) => (
-              <button key={c.id} type="button" onClick={() => setCategory(c.id)} style={{
+              <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)} style={{
                 flex: 1, padding: "8px 0", borderRadius: 10, fontFamily: "inherit",
                 fontSize: 13, fontWeight: 700, cursor: "pointer",
                 border: category === c.id ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
@@ -130,22 +175,51 @@ export function MeetingEditModal({
           </div>
         ))}
         {field("후보 기간 시작", (
-          <DatePicker value={from} onChange={(d) => { setFrom(d); setTo(undefined); setDue(undefined); }} fromDate={today} placeholder="시작일" />
+          <DatePicker label="후보 기간 시작" value={from} onChange={(d) => changePeriod(d, to)} fromDate={today} placeholder="시작일" />
         ))}
         {field("후보 기간 종료", (
-          <DatePicker value={to} onChange={setTo} fromDate={from ? new Date(from.getTime() + 86400000) : today} toDate={maxEnd} disabled={!from} placeholder="종료일 (최대 30일)" />
+          <DatePicker label="후보 기간 종료" value={to} onChange={(d) => changePeriod(from, d)} fromDate={from && from > minDue ? from : minDue} toDate={maxEnd} disabled={!from} placeholder="종료일 (최대 30일)" />
+        ))}
+        {datesLoading && <p role="status" className="t-cap">기존 후보 날짜를 확인하고 있어요.</p>}
+        {datesError && (
+          <div role="alert">
+            <p className="t-cap">기존 후보 날짜를 불러오지 못했어요.</p>
+            <Button size="sm" outline onClick={() => {
+              setDatesLoading(true);
+              setDatesError(false);
+              setRetry((n) => n + 1);
+            }}>다시 시도</Button>
+          </div>
+        )}
+        {dates && dateOptions.length > 0 && field("선택한 후보 날짜", (
+          <>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {dateOptions.map((date) => {
+                const selected = dates.includes(date);
+                return (
+                  <Button key={date} size="sm" variant={selected ? "primary" : "outline"}
+                    aria-pressed={selected}
+                    onClick={() => setSpecificDates(selected ? dates.filter((d) => d !== date) : [...dates, date])}>
+                    {date.slice(5).replace("-", ".")}
+                  </Button>
+                );
+              })}
+            </div>
+            {!dates.length && <p className="t-cap" role="alert">날짜를 하나 이상 선택해 주세요.</p>}
+          </>
         ))}
         {field("선택 가능 시간대", (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <input className="input" type="time" step="3600" value={startTime} onChange={(e) => setStartTime(`${e.target.value.split(":")[0]}:00`)} style={{ flex: 1 }} />
+            <input aria-label="시작 시간" className="input" type="time" step="3600" value={startTime} onChange={(e) => setStartTime(e.target.value ? `${e.target.value.split(":")[0]}:00` : "")} style={{ flex: 1, minWidth: 0 }} />
             <span style={{ color: "var(--color-text-muted)" }}>–</span>
-            <input className="input" type="time" step="3600" value={endTime} onChange={(e) => setEndTime(`${e.target.value.split(":")[0]}:00`)} style={{ flex: 1 }} />
+            <input aria-label="종료 시간" className="input" type="time" step="3600" value={endTime} onChange={(e) => setEndTime(e.target.value ? `${e.target.value.split(":")[0]}:00` : "")} style={{ flex: 1, minWidth: 0 }} />
           </div>
         ))}
+        {!validTime && <p className="t-cap" role="alert">같은 날 안에서 {duration}시간 이상 이어지는 시간대를 골라주세요.</p>}
         {field("예상 소요 시간", (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {DURATIONS.map((h) => (
-              <button key={h} type="button" onClick={() => setDuration(h)} style={{
+              <button key={h} type="button" aria-pressed={duration === h} onClick={() => setDuration(h)} style={{
                 padding: "8px 14px", borderRadius: 999, fontFamily: "inherit",
                 fontSize: 14, fontWeight: 700, cursor: "pointer",
                 border: duration === h ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
@@ -156,11 +230,23 @@ export function MeetingEditModal({
           </div>
         ))}
         {field("응답 마감일", (
-          <DatePicker value={due} onChange={setDue} fromDate={today} toDate={maxDue} disabled={!from} placeholder="마감일 (시작일 전날까지)" />
+          <>
+            <DatePicker label="응답 마감일" value={due} onChange={(date) => {
+              setDue(date);
+              setDueTime(date && first && date.getTime() === first.getTime() ? "" : "23:59");
+              setError(null);
+            }} fromDate={minDue} toDate={first} disabled={!to || !first || datesLoading} placeholder="마감일 선택" />
+            {sameDay || (due && first && due < first && dueTime !== "23:59")
+              ? <DeadlineTime value={dueTime} onChange={(time) => { setDueTime(time); setError(null); }}
+                  startTime={startTime} error={timeError} />
+              : <span className="t-cap" role={timeError ? "alert" : undefined}>
+                {timeError ?? "첫 후보일 전에는 밤 11시 59분(한국 시간)에 마감돼요. 첫 후보일에는 마감 시각을 직접 정할 수 있어요."}
+              </span>}
+          </>
         ))}
 
         {error && (
-          <p className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600, margin: 0 }}>{error}</p>
+          <p role="alert" className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600, margin: 0 }}>{error}</p>
         )}
 
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
@@ -170,6 +256,6 @@ export function MeetingEditModal({
           </Button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

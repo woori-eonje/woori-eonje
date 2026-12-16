@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Logo } from "@/components/primitives";
 import { Calendar, ChevronRight } from "@/components/icons";
@@ -14,13 +14,17 @@ import {
   isValidGuestSession,
   saveParticipant,
   loadParticipant,
+  forgetGuest,
+  type StoredParticipant,
 } from "@/lib/participant";
 
 const GUEST_NAME_PATTERN = /^[가-힣A-Za-z0-9]+(?: [가-힣A-Za-z0-9]+)*$/;
 
 export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
   const router = useRouter();
+  const authAtJoin = useRef<string | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [saved, setSaved] = useState<StoredParticipant | null>(null);
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [guestMode, setGuestMode] = useState<"register" | "restore">("register");
   const [name, setName] = useState("");
@@ -33,30 +37,56 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     normalizedName.length >= 2
     && normalizedName.length <= 12
     && GUEST_NAME_PATTERN.test(normalizedName);
-  const nameValid = isLoggedIn ? normalizedName.length > 0 : guestNameValid;
+  const nameValid = isLoggedIn ? normalizedName.length >= 2 && normalizedName.length <= 12 : guestNameValid;
+  const restoring = guestMode === "restore";
+  const [nameError, setNameError] = useState<string | null>(null);
+  const pinError = (pin.length > 0 || pinConfirm.length > 0) && pin.length !== 4;
+  const confirmError = pinConfirm.length > 0 && pin.length === 4 && pinConfirm !== pin;
+  const resetErrors = () => {
+    setError(null);
+    setNameError(null);
+  };
   const pinValid = /^\d{4}$/.test(pin);
   const valid =
-    nameValid
+    !nameError && nameValid
     && (
       isLoggedIn
       || (pinValid && (guestMode === "restore" || pin === pinConfirm))
     );
 
   useEffect(() => {
-    // 로그인 여부는 localStorage 토큰(클라이언트 전용)이라 렌더 중 읽으면 hydration
-    // 불일치가 난다 → 마운트 후 effect 에서 1회 감지. 의도된 동기 setState.
-    if (!getToken()) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsLoggedIn(true);
-    getMe()
-      .then((user) => setName(user.nickname))
-      .catch((e) => setError(getApiErrorMessage(e, "회원 정보를 불러오지 못했어요. 페이지를 새로고침해 주세요.")));
-  }, []);
+    const initialAuth = getToken();
+    authAtJoin.current = initialAuth;
+    const update = () => {
+      if (getToken() !== initialAuth) {
+        window.location.reload();
+      } else if (!initialAuth) {
+        setSaved(loadParticipant(token));
+      }
+    };
+    update();
+    window.addEventListener("storage", update);
+    window.addEventListener("pageshow", update);
+    let active = true;
+    if (initialAuth) {
+      // 회원은 등록 API가 현재 계정의 기존 참여자를 찾아 돌려준다.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsLoggedIn(true);
+      getMe()
+        .then((user) => { if (active) setName(user.nickname); })
+        .catch((e) => { if (active) setError(getApiErrorMessage(e, "회원 정보를 불러오지 못했어요.")); });
+    }
+    return () => {
+      active = false;
+      window.removeEventListener("storage", update);
+      window.removeEventListener("pageshow", update);
+    };
+  }, [token]);
 
   const handleStart = async () => {
     if (!valid || submitting) return;
-    if (loadParticipant(token) && guestMode !== "restore") {
-      router.push(`/invite/${token}/time-select`);
+    if (getToken() !== authAtJoin.current || Boolean(getToken()) !== isLoggedIn) {
+      window.location.reload();
       return;
     }
     setSubmitting(true);
@@ -71,11 +101,16 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
               isLoggedIn,
               !isLoggedIn ? pin : undefined,
             );
+      if (getToken() !== authAtJoin.current) {
+        window.location.reload();
+        return;
+      }
       if (!isLoggedIn && !isValidGuestSession(res)) {
         setError("응답 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
         setSubmitting(false);
         return;
       }
+      // 새 참여가 성공한 뒤에만 이전 세션을 교체한다.
       saveParticipant(token, {
         participantId: res.participantId,
         editToken: res.participantEditToken,
@@ -89,15 +124,11 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         return;
       }
       if (e instanceof ApiError && e.code === "PARTICIPANT_NICKNAME_TAKEN") {
-        setError("이미 사용 중인 닉네임이에요. 기존 응답을 불러오거나 다른 닉네임을 사용해 주세요.");
+        setNameError("이미 사용 중인 닉네임이에요.");
       } else if (e instanceof ApiError && e.code === "INVALID_PARTICIPANT_CREDENTIALS") {
         setError("닉네임 또는 참여 PIN을 확인해 주세요.");
-      } else if (e instanceof ApiError && e.code === "PARTICIPANT_LOGIN_RATE_LIMITED") {
-        setError("여러 번 입력이 틀렸어요. 잠시 후 다시 시도해 주세요.");
       } else {
-        setError(
-          e instanceof ApiError ? e.message : "참여에 실패했어요. 잠시 후 다시 시도해 주세요.",
-        );
+        setError(getApiErrorMessage(e, "참여에 실패했어요. 잠시 후 다시 시도해 주세요."));
       }
       setSubmitting(false);
     }
@@ -161,130 +192,122 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 18 }}>
           {MeetingInfoCard}
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <label style={{ fontSize: 13, fontWeight: 700, letterSpacing: "-0.015em" }}>
-              닉네임 <span style={{ color: "var(--color-accent)", fontWeight: 800 }}>*</span>
-            </label>
-            <input
-              className="input"
-              placeholder="단톡방에서 쓰는 이름이면 좋아요"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={12}
-              onKeyDown={(e) => e.key === "Enter" && handleStart()}
-              autoFocus={!isLoggedIn}
-            />
-            <div
-              className="t-cap"
-              style={{
-                color: name.length > 0 && !guestNameValid
-                  ? "var(--color-error)"
-                  : "var(--color-text-2)",
-              }}
-            >
-              2–12자 · 한글·영문·숫자·띄어쓰기
-            </div>
-          </div>
-
-          {!isLoggedIn && (
-            <>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label htmlFor="participant-pin" style={{ fontSize: 13, fontWeight: 700 }}>
-                  참여 PIN <span style={{ color: "var(--color-accent)", fontWeight: 800 }}>*</span>
-                </label>
-                <input
-                  id="participant-pin"
-                  className="input"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  placeholder="숫자 4자리"
-                  value={pin}
-                  onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
-                  maxLength={4}
-                  aria-describedby="participant-pin-help"
-                />
-                <div id="participant-pin-help" className="t-cap">
-                  다른 기기에서 기존 응답을 불러올 때 사용해요.
-                </div>
+          <form id="join-form" inert={submitting} noValidate onSubmit={(event) => { event.preventDefault(); void handleStart(); }}
+            style={{ display: "grid", gap: 18 }}>
+            <div style={{ display: "grid", gap: 8 }}>
+              <label htmlFor="participant-name" style={{ fontSize: 13, fontWeight: 700 }}>
+                닉네임 <span aria-hidden="true" style={{ color: "var(--color-accent)" }}>*</span>
+              </label>
+              <input
+                id="participant-name" className="input" required disabled={submitting}
+                placeholder={restoring ? "참여할 때 사용한 닉네임" : "단톡방에서 쓰는 이름이면 좋아요"}
+                value={name}
+                onChange={(e) => { setName(e.target.value); resetErrors(); }}
+                aria-invalid={!!nameError || (name.length > 0 && !nameValid)}
+                aria-describedby="participant-name-help"
+                autoFocus={!isLoggedIn}
+              />
+              <div id="participant-name-help" className="t-cap"
+                role={nameError ? "alert" : undefined}
+                style={{ color: nameError || (name && !nameValid) ? "var(--color-error)" : "var(--color-text-2)" }}>
+                {nameError ?? (isLoggedIn ? "모임에서 사용할 이름을 2~12자로 입력해 주세요."
+                  : "한글, 영문, 숫자와 띄어쓰기로 2~12자를 입력해 주세요.")}
               </div>
+            </div>
 
-              {guestMode === "register" && (
+            {!isLoggedIn && (
+              <>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <label htmlFor="participant-pin-confirm" style={{ fontSize: 13, fontWeight: 700 }}>
-                    참여 PIN 확인
+                  <label htmlFor="participant-pin" style={{ fontSize: 13, fontWeight: 700 }}>
+                    참여 PIN <span style={{ color: "var(--color-accent)", fontWeight: 800 }}>*</span>
                   </label>
                   <input
-                    id="participant-pin-confirm"
+                    id="participant-pin"
                     className="input"
                     type="password"
                     inputMode="numeric"
                     autoComplete="off"
-                    placeholder="한 번 더 입력해 주세요"
-                    value={pinConfirm}
-                    onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, "").slice(0, 4))}
-                    onKeyDown={(event) => event.key === "Enter" && handleStart()}
+                    placeholder={restoring ? "참여할 때 정한 숫자 4자리" : "숫자 4자리"}
+                    value={pin}
+                    onChange={(event) => { setPin(event.target.value.replace(/\D/g, "").slice(0, 4)); setError(null); }}
+                    required disabled={submitting} aria-invalid={pinError}
                     maxLength={4}
+                    aria-describedby="participant-pin-help"
                   />
-                  {pinConfirm.length === 4 && pin !== pinConfirm && (
-                    <div className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>
-                      참여 PIN이 서로 달라요.
-                    </div>
-                  )}
+                  <div id="participant-pin-help" className="t-cap" aria-live="polite"
+                    style={{ color: pinError ? "var(--color-error)" : undefined }}>
+                    {pinError ? "숫자 4자리를 입력해 주세요." : restoring
+                      ? "이전에 설정한 PIN으로 내 응답을 불러와요."
+                      : "다른 기기에서 응답을 불러올 때 사용할 PIN을 정해 주세요."}
+                  </div>
                 </div>
-              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setGuestMode((current) => current === "register" ? "restore" : "register");
-                  setPin("");
-                  setPinConfirm("");
-                  setError(null);
-                }}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "var(--color-primary)",
-                  fontFamily: "inherit",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  padding: 0,
-                  textAlign: "center",
-                }}
-              >
-                {guestMode === "register"
-                  ? "이미 참여했나요? 기존 응답 불러오기"
-                  : "처음 참여하시나요? 새로 참여하기"}
-              </button>
-            </>
-          )}
+                {guestMode === "register" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <label htmlFor="participant-pin-confirm" style={{ fontSize: 13, fontWeight: 700 }}>
+                      참여 PIN 확인 <span aria-hidden="true" style={{ color: "var(--color-accent)" }}>*</span>
+                    </label>
+                    <input
+                      id="participant-pin-confirm"
+                      className="input"
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="한 번 더 입력해 주세요"
+                      value={pinConfirm}
+                      onChange={(event) => { setPinConfirm(event.target.value.replace(/\D/g, "").slice(0, 4)); setError(null); }}
+                      required disabled={submitting} aria-invalid={confirmError}
+                      aria-describedby={confirmError ? "pin-confirm-error" : undefined}
+                      maxLength={4}
+                    />
+                    {confirmError && (
+                      <div id="pin-confirm-error" role="alert" className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>
+                        {pinConfirm.length < 4 ? "숫자 4자리를 입력해 주세요." : "참여 PIN이 서로 달라요."}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-          {error && (
-            <div
-              role="alert"
-              className="t-cap"
-              style={{
-                padding: "10px 12px",
-                borderRadius: 10,
-                background: "var(--color-error-soft)",
-                color: "var(--color-error)",
-                fontWeight: 600,
-              }}
-            >
-              {error}
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuestMode((current) => current === "register" ? "restore" : "register");
+                    setPin("");
+                    setPinConfirm("");
+                    resetErrors();
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--color-primary)",
+                    fontFamily: "inherit",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    padding: 0,
+                    textAlign: "center",
+                  }}
+                >
+                  {guestMode === "register"
+                    ? "이미 참여했나요? 기존 응답 불러오기"
+                    : "처음 참여하시나요? 새로 참여하기"}
+                </button>
+              </>
+            )}
+
+          </form>
 
           {!isLoggedIn && (
             <button
+              disabled={submitting}
               onClick={() => {
+                setSaved(loadParticipant(token));
                 setShowGuestForm(false);
                 setGuestMode("register");
                 setPin("");
                 setPinConfirm("");
-                setError(null);
+                setName("");
+                resetErrors();
               }}
               style={{
                 background: "transparent", border: "none",
@@ -298,7 +321,10 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         </div>
 
         <div className="bottom-bar">
-          <Button block primary onClick={handleStart} disabled={!valid || submitting}>
+          {(error || nameError) && <p className="t-cap" role={error ? "alert" : undefined} style={{ color: "var(--color-error)", fontWeight: 700 }}>
+            {error ?? "닉네임을 변경하거나 기존 응답을 불러와 주세요."}
+          </p>}
+          <Button block primary form="join-form" type="submit" disabled={!valid || submitting}>
             {submitting
               ? (guestMode === "restore" ? "불러오는 중..." : "참여 중...")
               : (guestMode === "restore" ? "기존 응답 불러오기" : "참여 시작")}
@@ -322,6 +348,26 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
           <div style={{ fontSize: 14, fontWeight: 700, letterSpacing: "-0.02em", marginBottom: 2 }}>
             어떻게 참여할까요?
           </div>
+
+          {saved && (
+            <div className="card tight" style={{ display: "grid", gap: 12 }}>
+              <strong>{saved.guestName}님으로 참여 중이에요</strong>
+              <Button block primary onClick={() => {
+                const active = loadParticipant(token);
+                if (active?.participantId === saved.participantId && active.editToken === saved.editToken) {
+                  router.push(`/invite/${token}/time-select`);
+                } else {
+                  setSaved(active);
+                }
+              }}>이어서 하기</Button>
+              <button type="button" className="t-cap" style={{ cursor: "pointer" }}
+                onClick={() => {
+                  if (!window.confirm("이 기기에서만 참여 정보를 지울까요? PIN이 없으면 기존 응답을 다시 열 수 없어요.")) return;
+                  forgetGuest(token);
+                  setSaved(null);
+                }}>이 기기에서 참여 정보 지우기</button>
+            </div>
+          )}
 
           {/* 로그인 */}
           <button
@@ -363,7 +409,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
           >
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: "-0.02em" }}>
-                비회원으로 입장
+                {saved ? "다른 이름으로 참여" : "비회원으로 입장"}
               </div>
               <div className="t-cap" style={{ marginTop: 3 }}>
                 닉네임과 참여 PIN으로 참여

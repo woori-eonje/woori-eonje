@@ -6,7 +6,7 @@ import type {
   ParticipantSessionResult,
   RegisterParticipantRequest,
 } from "@whenwe/types";
-import { apiPost, authPost } from "./api";
+import { apiPost, authPost, getToken } from "./api";
 
 // useAuth=true (로그인 상태)면 Bearer 를 실어 보내 회원(MEMBER)으로 연동된다.
 // 아니면 기존 비회원(GUEST) 등록. 회원은 응답을 edit_token 대신 JWT 로 식별한다.
@@ -56,19 +56,30 @@ export interface StoredParticipant {
   guestName: string;
 }
 
-const storageKey = (token: string) => `whenwe:participant:${token}`;
+// 회원 참여 정보와 이 기기의 비회원 수정 토큰을 분리한다.
+const storageKey = (token: string, member: boolean) =>
+  member ? `whenwe:member:${token}` : `whenwe:participant:${token}`;
 
 export function saveParticipant(token: string, p: StoredParticipant): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(storageKey(token), JSON.stringify(p));
+  localStorage.setItem(storageKey(token, p.editToken === null), JSON.stringify(p));
+}
+
+export function forgetGuest(token: string): void {
+  localStorage.removeItem(storageKey(token, false));
 }
 
 export function loadParticipant(token: string): StoredParticipant | null {
-  const raw =
-    typeof window === "undefined" ? null : localStorage.getItem(storageKey(token));
-  if (!raw) return null;
+  if (typeof window === "undefined") return null;
   try {
-    return JSON.parse(raw) as StoredParticipant;
+    const member = Boolean(getToken());
+    const raw = localStorage.getItem(storageKey(token, member));
+    if (!raw) return null;
+    const p: StoredParticipant = JSON.parse(raw);
+    if (!Number.isInteger(p?.participantId) || p.participantId <= 0 ||
+        typeof p.guestName !== "string" || !p.guestName.trim()) return null;
+    if (member ? p.editToken !== null : typeof p.editToken !== "string" || !p.editToken) return null;
+    return p;
   } catch {
     return null;
   }

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/primitives";
 import { login, signup } from "@/lib/auth";
 import { ApiError, getToken } from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errors";
 
 // useSearchParams 는 정적 프리렌더 시 Suspense 경계가 필요하다(Next 빌드 요구).
 export default function LoginPage() {
@@ -19,7 +20,8 @@ export default function LoginPage() {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get("redirect") ?? "/meetings";
+  const requested = searchParams.get("redirect");
+  const redirect = requested && /^\/(?![\\/])/.test(requested) ? requested : "/meetings";
 
   useEffect(() => {
     if (getToken()) router.replace(redirect);
@@ -31,34 +33,40 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const valid = isSignup
-    ? email.includes("@") && password.length >= 8 && nickname.trim().length >= 1
-    : email.includes("@") && password.length >= 8;
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [touched, setTouched] = useState({ nickname: false, email: false, password: false });
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const passwordValid = password.length >= 8 && password.length <= 72;
+  const nicknameValid = nickname.trim().length >= 1 && nickname.trim().length <= 30;
+  const invalidName = (touched.nickname || !!nickname) && !nicknameValid;
+  const invalidEmail = !!emailError || ((touched.email || !!email) && !emailValid);
+  const invalidPassword = (touched.password || !!password) && !passwordValid;
+  const valid = !emailError && emailValid && passwordValid && (!isSignup || nicknameValid);
+  const switchMode = () => {
+    setIsSignup((current) => !current);
+    setNickname("");
+    setEmail("");
+    setPassword("");
+    setTouched({ nickname: false, email: false, password: false });
+    setEmailError(null);
+    setError(null);
+  };
 
   const handleSubmit = async () => {
     if (!valid || loading) return;
     setLoading(true);
     setError(null);
     try {
-      if (isSignup) {
-        await signup(email, password, nickname.trim());
-        // 가입 후 자동 로그인
-        await login(email, password);
-      } else {
-        await login(email, password);
-      }
+      if (isSignup) await signup(email.trim(), password, nickname.trim());
+      await login(email.trim(), password);
       router.push(redirect);
     } catch (e) {
-      if (e instanceof ApiError) {
-        if (e.code === "EMAIL_ALREADY_EXISTS") {
-          setError("이미 사용 중인 이메일이에요.");
-        } else if (e.code === "INVALID_CREDENTIALS") {
-          setError("이메일 또는 비밀번호가 맞지 않아요.");
-        } else {
-          setError(e.message);
-        }
+      if (e instanceof ApiError && e.code === "EMAIL_ALREADY_EXISTS") {
+        setEmailError("이미 사용 중인 이메일이에요. 로그인하거나 다른 이메일을 사용해 주세요.");
+      } else if (e instanceof ApiError && e.code === "INVALID_CREDENTIALS") {
+        setError("이메일 또는 비밀번호가 맞지 않아요.");
       } else {
-        setError("잠시 후 다시 시도해주세요.");
+        setError(getApiErrorMessage(e, "잠시 후 다시 시도해 주세요."));
       }
     } finally {
       setLoading(false);
@@ -75,93 +83,71 @@ function LoginForm() {
         </div>
 
         {/* Card */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 440, margin: "0 auto", width: "100%" }}>
+        <form className="card" noValidate onSubmit={(event) => { event.preventDefault(); void handleSubmit(); }}
+          style={{ display: "grid", gap: 18, maxWidth: 440, margin: "0 auto", width: "100%" }}>
           <div>
-            <h2 className="t-h2" style={{ marginBottom: 4 }}>
-              {isSignup ? "회원가입" : "로그인"}
-            </h2>
+            <h1 className="t-h2" style={{ marginBottom: 4 }}>{isSignup ? "회원가입" : "로그인"}</h1>
             <p className="t-body2">
-              {isSignup
-                ? "모임을 만들려면 계정이 필요해요."
-                : "모임 만들기는 로그인이 필요해요."}
+              {isSignup ? "계정을 만들면 내 모임과 참여한 모임을 한곳에서 볼 수 있어요."
+                : redirect.startsWith("/invite/") ? "로그인하면 초대받은 모임으로 돌아가요."
+                : redirect === "/meetings/new" ? "모임을 만들려면 로그인해 주세요."
+                : "계속하려면 로그인해 주세요."}
             </p>
           </div>
 
           {isSignup && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <label style={{ fontSize: 13, fontWeight: 700 }}>이름 (닉네임)</label>
-              <input
-                className="input"
-                placeholder="이름을 입력해주세요"
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                maxLength={30}
-              />
+            <div style={{ display: "grid", gap: 7 }}>
+              <label htmlFor="nickname" className="t-body2">이름 (닉네임)</label>
+              <input id="nickname" name="nickname" autoComplete="nickname" required disabled={loading}
+                className="input" placeholder="이름을 입력해 주세요" value={nickname}
+                onChange={(event) => { setNickname(event.target.value); setError(null); }}
+                onBlur={() => setTouched({ ...touched, nickname: true })}
+                aria-invalid={invalidName} aria-describedby="nickname-hint" />
+              <p id="nickname-hint" className="t-cap" aria-live="polite"
+                style={{ color: invalidName ? "var(--color-error)" : undefined }}>
+                {invalidName ? "닉네임을 1~30자로 입력해 주세요." : "1~30자"} · {nickname.trim().length}/30
+              </p>
             </div>
           )}
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <label style={{ fontSize: 13, fontWeight: 700 }}>이메일</label>
-            <input
-              className="input" type="email" placeholder="example@email.com"
-              value={email} onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-            />
+          <div style={{ display: "grid", gap: 7 }}>
+            <label htmlFor="email" className="t-body2">이메일</label>
+            <input id="email" name="email" autoComplete="username" required disabled={loading}
+              className="input" type="email" placeholder="example@email.com" value={email}
+              onChange={(event) => { setEmail(event.target.value); setEmailError(null); setError(null); }}
+              onBlur={() => setTouched({ ...touched, email: true })}
+              aria-invalid={invalidEmail} aria-describedby="email-hint" />
+            <p id="email-hint" className="t-cap" role={emailError ? "alert" : undefined}
+              style={{ color: invalidEmail ? "var(--color-error)" : undefined }}>
+              {emailError ?? (invalidEmail && email.trim() ? "이메일 형식을 확인해 주세요." : "이메일 주소를 입력해 주세요.")}
+            </p>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <label style={{ fontSize: 13, fontWeight: 700 }}>비밀번호</label>
-              {!isSignup && (
-                <Link
-                  href="/forgot-password"
-                  style={{
-                    color: "var(--color-primary)",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    textDecoration: "none",
-                  }}
-                >
-                  비밀번호를 잊으셨나요?
-                </Link>
-              )}
-            </div>
-            <input
-              className="input" type="password" placeholder="8자 이상"
-              autoComplete={isSignup ? "new-password" : "current-password"}
-              value={password} onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-            />
+          <div style={{ display: "grid", gap: 7 }}>
+            <label htmlFor="password" className="t-body2">비밀번호</label>
+            <input id="password" name="password" required disabled={loading}
+              className="input" type="password" placeholder="8~72자"
+              autoComplete={isSignup ? "new-password" : "current-password"} value={password}
+              onChange={(event) => { setPassword(event.target.value); setError(null); }}
+              onBlur={() => setTouched({ ...touched, password: true })}
+              aria-invalid={invalidPassword} aria-describedby="password-hint" />
+            <p id="password-hint" className="t-cap" style={{ color: invalidPassword ? "var(--color-error)" : undefined }}>
+              {invalidPassword ? "비밀번호를 8~72자로 입력해 주세요." : "8~72자"}
+            </p>
+            {!isSignup && <Link href="/forgot-password" style={{ justifySelf: "end", color: "var(--color-primary)", fontSize: 13, fontWeight: 700 }}>
+              비밀번호를 잊으셨나요?
+            </Link>}
           </div>
 
-          {error && (
-            <div style={{
-              background: "var(--color-accent-soft)", color: "var(--color-accent)",
-              borderRadius: 10, padding: "10px 14px", fontSize: 13, fontWeight: 600,
-            }}>
-              {error}
-            </div>
-          )}
+          {error && <p role="alert" className="t-body2" style={{ color: "var(--color-error)" }}>{error}</p>}
 
-          <button
-            className={`btn primary block ${(!valid || loading) ? "opacity-50" : ""}`}
-            disabled={!valid || loading}
-            onClick={handleSubmit}
-          >
-            {loading ? "처리 중..." : isSignup ? "가입하기" : "로그인"}
+          <button type="submit" className="btn primary block" disabled={!valid || loading}>
+            {loading ? "처리 중…" : isSignup ? "가입하기" : "로그인"}
           </button>
-
-          <button
-            onClick={() => { setIsSignup((s) => !s); setError(null); }}
-            style={{
-              background: "transparent", border: "none",
-              color: "var(--color-text-2)", fontFamily: "inherit",
-              fontSize: 13, cursor: "pointer", padding: 0, textAlign: "center" as const,
-            }}
-          >
+          <button type="button" onClick={switchMode} disabled={loading} className="t-body2" style={{ cursor: "pointer" }}>
             {isSignup ? "이미 계정이 있어요 → 로그인" : "계정이 없어요 → 회원가입"}
           </button>
-        </div>
+        </form>
 
         <div style={{ textAlign: "center" as const, marginTop: 20 }}>
           <Link href="/" style={{ fontSize: 13, color: "var(--color-text-muted)", textDecoration: "none" }}>

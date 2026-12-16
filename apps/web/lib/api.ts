@@ -23,11 +23,20 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
+// 회원 세션은 계정 변경 시 재등록한다. 별도 PIN으로 관리되는 비회원 키는 유지한다.
+function clearMemberSessions() {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("whenwe:member:")) localStorage.removeItem(key);
+  }
+}
+
 export function saveToken(token: string): void {
+  if (getToken() !== token) clearMemberSessions();
   localStorage.setItem(TOKEN_KEY, token);
 }
 
 export function clearToken(): void {
+  clearMemberSessions();
   localStorage.removeItem(TOKEN_KEY);
 }
 

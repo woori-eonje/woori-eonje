@@ -9,6 +9,8 @@ import { MeetingCard } from "@/components/meeting/MeetingCard";
 import type { Meeting } from "@/types/meeting";
 import { listMeetings } from "@/lib/meetings";
 import { logout } from "@/lib/auth";
+import { formatInTimeZone } from "date-fns-tz";
+import { getApiErrorMessage } from "@/lib/errors";
 import { ApiError, getToken } from "@/lib/api";
 import type { MeetingSummary, MeetingCategory } from "@whenwe/types";
 
@@ -37,11 +39,8 @@ const FILTER: Record<TabKey, Meeting["status"][]> = {
 };
 
 function toMeeting(s: MeetingSummary): Meeting {
-  const deadline = new Date(s.responseDeadline);
-  const deadlineLabel = `${deadline.getMonth() + 1}.${deadline.getDate()}`;
-  const startD = new Date(s.startDate);
-  const endD = new Date(s.endDate);
-  const dateRange = `${startD.getMonth() + 1}.${startD.getDate()} — ${endD.getMonth() + 1}.${endD.getDate()}`;
+  const deadlineLabel = formatInTimeZone(s.responseDeadline, "Asia/Seoul", "M.d");
+  const dateRange = [s.startDate, s.endDate].map((day) => day.slice(5).replace("-", ".")).join(" — ");
 
   return {
     id: String(s.meetingId),
@@ -125,7 +124,7 @@ export default function MyMeetingsPage() {
         if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
           router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
         } else {
-          setError(e instanceof ApiError ? e.message : "모임 목록을 불러올 수 없어요.");
+          setError(getApiErrorMessage(e, "모임 목록을 불러올 수 없어요."));
         }
       })
       .finally(() => setLoading(false));
@@ -217,7 +216,7 @@ export default function MyMeetingsPage() {
                 setLoading(true);
                 listMeetings()
                   .then((list) => setMeetings(list.map(toMeeting)))
-                  .catch((e) => setError(e instanceof ApiError ? e.message : "다시 시도해주세요."))
+                  .catch((e) => setError(getApiErrorMessage(e, "다시 시도해주세요.")))
                   .finally(() => setLoading(false));
               }}
             >

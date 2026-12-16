@@ -1,14 +1,15 @@
 "use client";
 
-import { use, useState, useMemo, useEffect, useCallback } from "react";
+import { use, useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
-import { Logo, Button } from "@/components/primitives";
+import { Logo, Button, StatusPill } from "@/components/primitives";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
 import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, confirmMeeting, getAggregate, getVoteDetails, listParticipants, setParticipantRequired, deleteParticipant } from "@/lib/meetings";
+import { canConfirm } from "@/lib/meetingTime";
 import { ApiError, getToken } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import type { AvailabilityStatus, MeetingDetail, ParticipantWindowStatus, Recommendation as ApiRec, SlotAggregate, ParticipantWithStatus, VoteDetailsResponse } from "@whenwe/types";
@@ -22,6 +23,7 @@ function fmtDateLabel(iso: string) { return formatInTimeZone(iso, TZ, "M월 d일
 function fmtDeadlineLeft(iso: string): string {
   const diff = new Date(iso).getTime() - Date.now();
   if (diff <= 0) return "마감됨";
+  if (diff < 3600000) return `${Math.ceil(diff / 60000)}분 남음`;
   const h = Math.floor(diff / 3600000);
   return h < 24 ? `${h}시간 남음` : `${Math.floor(h / 24)}일 ${h % 24}시간 남음`;
 }
@@ -155,6 +157,7 @@ function AppHeader() {
             borderRadius: 12, padding: 6, minWidth: 110,
             boxShadow: "0 4px 16px rgba(0,0,0,0.08)", zIndex: 100,
           }}>
+            <Link href="/settings" style={{ display: "block", padding: "8px 12px", fontSize: 14, color: "var(--color-text-2)" }}>계정 설정</Link>
             <button
               onClick={handleLogout}
               style={{
@@ -182,20 +185,24 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
   const [copyError, setCopyError] = useState<string | null>(null);
   const handleCopy = async () => {
     if (!meeting?.inviteUrl) return;
+    if (Date.parse(meeting.responseDeadline) <= Date.now()) {
+      setCopyError("응답 마감 시간이 지나 초대 링크가 만료됐어요.");
+      return;
+    }
     setCopyError(null);
+    setCopied(false);
     try {
       await navigator.clipboard.writeText(meeting.inviteUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopyError("링크를 복사하지 못했어요.");
+      setCopyError("복사하지 못했어요. 위의 초대 링크를 직접 선택해 복사해 주세요.");
     }
   };
 
-  const startD = meeting ? new Date(meeting.startDate) : null;
-  const endD = meeting ? new Date(meeting.endDate) : null;
-  const dateRange = startD && endD
-    ? `${startD.getMonth() + 1}.${startD.getDate()} — ${endD.getMonth() + 1}.${endD.getDate()}`
+  const collecting = meeting?.status === "COLLECTING";
+  const dateRange = meeting
+    ? [meeting.startDate, meeting.endDate].map((day) => day.slice(5).replace("-", ".")).join(" — ")
     : "–";
 
   return (
@@ -252,7 +259,7 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
             { label: "조율 기간", value: dateRange },
             { label: "예상 소요", value: meeting ? `${meeting.durationHours}시간` : "–" },
             { label: "참여자",    value: meeting ? `${meeting.participantCount}명` : "–", color: "var(--color-primary)" },
-            { label: "마감까지", value: meeting ? fmtDeadlineLeft(meeting.responseDeadline) : "–" },
+            { label: collecting ? "마감까지" : "응답 마감", value: meeting ? (collecting ? fmtDeadlineLeft(meeting.responseDeadline) : fmtDateLabel(meeting.responseDeadline)) : "–" },
           ].map(({ label, value, color }) => (
             <span className="meeting-hero-meta-item" key={label} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, fontSize: 13, color: "var(--color-text-2)", whiteSpace: "nowrap" as const }}>
               {label} <b style={{ color: color ?? "var(--color-text)", fontWeight: 700 }}>{value}</b>
@@ -262,11 +269,14 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
       </div>
 
       {/* 액션 버튼 */}
-      <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "none", position: "relative", zIndex: 1 }}>
-        <span className="pill ok">
-          <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--color-primary)", display: "inline-block" }} />
-          응답 수집 중
-        </span>
+      <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "0 1 380px", minWidth: 0, position: "relative", zIndex: 1 }}>
+        {meeting && meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}
+        {collecting && meeting.inviteUrl && (
+          <input className="input" aria-label="초대 링크" readOnly value={meeting.inviteUrl}
+            style={{ flex: "1 1 180px", minWidth: 0, height: 40, fontSize: 13 }}
+            onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
+        )}
+        {collecting && meeting.inviteUrl && (
         <button onClick={handleCopy} style={{
           height: 44, padding: "0 18px", borderRadius: 14,
           border: "1px solid var(--color-primary)", background: "#fff",
@@ -278,8 +288,9 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
         }}>
           <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : "링크 복사"}
         </button>
+        )}
         {meeting && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
-        {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
+        {collecting && copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
     </div>
   );
@@ -383,6 +394,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
 
   const respondedCount = meeting?.respondedCount ?? 0;
   const participantCount = meeting?.participantCount ?? 0;
+  const waiting = voteDetails?.participants.filter((person) => !person.hasResponded);
   const pct = participantCount > 0 ? Math.round((respondedCount / participantCount) * 100) : 0;
 
   // 에러: 빈 상태로 위장하지 않고 명시 + 재시도.
@@ -422,7 +434,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 22, flexWrap: "wrap" as const, gap: 12 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.3 }}>언제 가장 많이 모일 수 있을까요?</h2>
-            <p className="t-body2" style={{ marginTop: 6 }}>색이 진할수록 더 많은 사람이 가능해요. 셀을 누르면 상세를 보여드릴게요.</p>
+            <p className="t-body2" style={{ marginTop: 6 }}>한 칸은 1시간이에요. 색이 진할수록 더 많은 사람이 가능해요. 칸을 눌러 참여자를 확인하세요.</p>
           </div>
           {/* 범례 */}
           <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 12, color: "var(--color-text-2)", flexWrap: "wrap" as const }}>
@@ -439,7 +451,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
                 <span style={{ width: 18, height: 14, background: "rgba(26,149,98,0.45)", display: "block" }} />
                 <span style={{ width: 18, height: 14, background: "#1A9562", display: "block" }} />
               </span>
-              3명 이상 — 추천 가능
+              3명 이상 가능
             </span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
               <span style={{ width: 14, height: 14, border: "1px dashed var(--color-maybe)", borderRadius: 3, display: "inline-block" }} />
@@ -552,9 +564,18 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
           <div style={{ height: 8, background: "var(--color-bg-2)", borderRadius: 999, overflow: "hidden" }}>
             <div style={{ width: `${pct}%`, height: "100%", background: "var(--color-primary)", borderRadius: 999 }} />
           </div>
+          {waiting && waiting.length > 0 && (
+            <p className="t-body2" style={{ marginTop: 12, overflowWrap: "anywhere" }}>
+              <strong>미응답 {waiting.length}명</strong> · {waiting.map((p) => p.guestName).join(", ")}
+            </p>
+          )}
+          {voteDetailsError && !pickedData && (
+            <Button outline onClick={onVoteDetailsRetry}>미응답자 다시 불러오기</Button>
+          )}
           {meeting && (
             <p className="t-cap" style={{ marginTop: 10 }}>
-              마감 {fmtDateLabel(meeting.responseDeadline)} · {fmtDeadlineLeft(meeting.responseDeadline)}
+              마감 {fmtDateLabel(meeting.responseDeadline)} {fmtTime(meeting.responseDeadline)}
+              {meeting.status === "COLLECTING" && ` · ${fmtDeadlineLeft(meeting.responseDeadline)}`}
             </p>
           )}
         </div>
@@ -620,7 +641,6 @@ function RequiredParticipantsPanel({
       await deleteParticipant(meetingId, deleteTarget.participantId);
       setParticipants((current) => current?.filter((p) => p.participantId !== deleteTarget.participantId) ?? current);
       setDeleteTarget(null);
-      onRecommendationsChanged();
       onParticipantsChanged();
     } catch (error) {
       setDeleteError(getApiErrorMessage(error, "참여자를 삭제하지 못했어요."));
@@ -775,7 +795,7 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em" }}>추천 순위 달력</h2>
           <p className="t-cap" style={{ marginTop: 5 }}>순위가 있는 날짜를 누르면 상세 시간이 바뀌어요.</p>
         </div>
-        <span className="pill ok">TOP {recs.length}</span>
+        <span className="pill ok">추천 {recs.length}개</span>
       </div>
       <div className="recommendation-calendar-grid recommendation-calendar-weekdays">
         {["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}
@@ -809,7 +829,7 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
 }
 
 function RecommendationsTab({
-  recs,
+  recs: recommendations,
   meeting,
   meetingId,
   voteDetails,
@@ -835,9 +855,34 @@ function RecommendationsTab({
 }) {
   const [selected, setSelected] = useState(1);
   const [view, setView] = useState<"list" | "calendar">("list");
+  const confirmDialog = useRef<HTMLDialogElement>(null);
   const [confirming, setConfirming] = useState(false);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<{ recommendationId: number; message: string } | null>(null);
   const router = useRouter();
+
+  // 화면을 켜 둔 경우와 백그라운드에서 복귀한 경우 모두 시작 시각에 맞춰 갱신한다.
+  const [now, setNow] = useState(Date.now);
+  const refreshClock = useCallback(() => setNow(Date.now()), []);
+  const recs = recommendations?.filter((r) => canConfirm(r.startAt, now)) ?? null;
+  const nextStart = Math.min(...(recs ?? []).map((r) => Date.parse(r.startAt)));
+  useEffect(() => {
+    if (!Number.isFinite(nextStart)) return;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      const remaining = nextStart - Date.now();
+      if (remaining <= 0) refreshClock();
+      else timer = window.setTimeout(check, Math.min(remaining, 86_400_000));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [nextStart, refreshClock]);
 
   if (error) {
     return (
@@ -848,18 +893,24 @@ function RecommendationsTab({
     );
   }
 
-  if (recs === null) {
+  if (!meeting || recs === null) {
     return <div className="card skeleton" style={{ height: 240 }} aria-label="추천 결과 불러오는 중" />;
   }
 
-  if (recs.length === 0) {
+  const expired = !!meeting.respondedCount && !!recommendations?.length && recs.length === 0;
+  if (!meeting.respondedCount || recs.length === 0) {
     return (
       <div className="recommendations-grid">
         <div className="card" style={{ padding: 48, textAlign: "center" }}>
           <h2 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>
-            아직 추천 결과가 없어요
+            {expired ? "확정할 수 있는 추천 시간이 없어요" : meeting.respondedCount ? "아직 추천 결과가 없어요" : "아직 응답이 없어요"}
           </h2>
-          <p className="t-body2">참여자 응답이 모이면 자동으로 계산돼요.</p>
+          <p className="t-body2">
+            {expired ? "추천 시간이 모두 지났어요. 새 모임을 만들어 다시 일정을 조율해 주세요."
+              : meeting.respondedCount ? "추천 결과를 다시 불러와 주세요."
+              : meeting.status === "COLLECTING" ? "위의 초대 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
+          </p>
+          {meeting.respondedCount > 0 && <Button outline onClick={onRetry}>다시 불러오기</Button>}
         </div>
         <aside style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <RequiredParticipantsPanel
@@ -872,24 +923,75 @@ function RecommendationsTab({
     );
   }
 
+  const hasRequired = voteDetails?.participants.some((person) => person.isRequired);
+  const unanswered = Math.max(0, meeting.participantCount - meeting.respondedCount);
   const rec = recs.find((r) => r.rank === selected) ?? recs[0];
   const recommendationStatuses = voteDetails?.recommendations.find((item) => item.recommendationId === rec.recommendationId)?.participantStatuses ?? [];
+  const openConfirmation = () => {
+    if (canConfirm(rec.startAt)) confirmDialog.current?.showModal();
+    else refreshClock();
+  };
   const handleConfirmRecommendation = async () => {
-    if (confirming) return;
+    if (confirming || !meeting.respondedCount || !confirmDialog.current?.open) return;
+    if (!canConfirm(rec.startAt)) {
+      confirmDialog.current.close();
+      refreshClock();
+      return;
+    }
     setConfirming(true);
     setConfirmError(null);
     try {
       await confirmMeeting(meetingId, rec.recommendationId);
+      confirmDialog.current?.close();
       onConfirmed();
-      router.push(`/meetings/${meetingId}/confirmed`);
+      router.replace(`/meetings/${meetingId}/confirmed`);
     } catch (e) {
-      setConfirmError(e instanceof ApiError ? e.message : "확정 중 오류가 생겼어요.");
+      confirmDialog.current?.close();
+      if (e instanceof ApiError && e.code === "MEETING_ALREADY_CONFIRMED") {
+        router.replace(`/meetings/${meetingId}/confirmed`);
+        return;
+      }
+      setConfirmError({
+        recommendationId: rec.recommendationId,
+        message: getApiErrorMessage(e, "확정 중 오류가 생겼어요."),
+      });
       setConfirming(false);
     }
   };
+  const confirmAlert = confirmError?.recommendationId === rec.recommendationId && (
+    <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", margin: "0 0 8px" }}>{confirmError.message}</p>
+  );
 
   return (
     <div>
+      {/* 후보가 만료돼 다른 순위로 바뀌면 기존 확인 창을 재사용하지 않는다. */}
+      <dialog key={rec.recommendationId} ref={confirmDialog} aria-labelledby="confirm-time-title" aria-describedby="confirm-time-warning"
+        onCancel={(e) => { if (confirming) e.preventDefault(); }}
+        style={{ margin: "auto", padding: 24, border: 0, borderRadius: 22, width: "min(400px, 92vw)", color: "var(--color-text)" }}>
+        <h2 id="confirm-time-title" className="t-h3">이 시간으로 확정할까요?</h2>
+        <p style={{ marginTop: 16, color: "var(--color-primary)", fontWeight: 800 }}>
+          {fmtDateLabel(rec.startAt)} · {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
+        </p>
+        <div id="confirm-time-warning" style={{ marginTop: 12 }}>
+          {meeting.status === "COLLECTING" && (
+            <p style={{ color: "var(--color-maybe-text)", fontWeight: 700 }}>아직 응답 마감 전이에요.</p>
+          )}
+          <p className="t-body2">참여자 {meeting.participantCount}명 중 미응답 {unanswered}명</p>
+          <p className="t-body2" style={{ marginTop: 8 }}>확정하면 응답이 마감되고 일정을 되돌릴 수 없어요.</p>
+        </div>
+        <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+          <Button block secondary disabled={confirming} onClick={() => confirmDialog.current?.close()}>취소</Button>
+          <Button block primary disabled={confirming} onClick={handleConfirmRecommendation}>
+            {confirming ? "확정 중…" : "일정 확정"}
+          </Button>
+        </div>
+      </dialog>
+      <p className="t-body2" style={{ marginBottom: 14 }}>
+        히트맵은 1시간씩 집계해요. 추천 결과의 ‘가능’은 {meeting.durationHours}시간 내내 가능한 인원이에요.
+      </p>
+      {recs.length < (recommendations?.length ?? 0) && (
+        <p role="status" className="t-cap" style={{ marginBottom: 12 }}>이미 시작한 시간은 제외했어요. 확정할 시간을 확인해 주세요.</p>
+      )}
       <div className="recommendation-view-toggle" role="tablist" aria-label="추천 결과 보기 방식">
         <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "active" : ""} onClick={() => setView("list")}>목록</button>
         <button type="button" role="tab" aria-selected={view === "calendar"} className={view === "calendar" ? "active" : ""} onClick={() => setView("calendar")}>달력</button>
@@ -899,13 +1001,14 @@ function RecommendationsTab({
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {view === "calendar" && meeting ? (
           <>
-            <RecommendationCalendar meeting={meeting} recs={recs} selected={selected} onSelect={setSelected} />
+            <RecommendationCalendar meeting={meeting} recs={recs} selected={rec.rank} onSelect={setSelected} />
             <div className="card recommendation-primary-action" style={{ padding: 16 }}>
               <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{rec.rank}순위 선택</div>
               <div style={{ fontSize: 15, fontWeight: 800, margin: "4px 0 12px" }}>
                 {formatInTimeZone(rec.startAt, TZ, "M.d (EEE)", { locale: ko })} {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
               </div>
-              <Button block primary disabled={confirming} onClick={handleConfirmRecommendation}>
+              {confirmAlert}
+              <Button block primary disabled={confirming} onClick={openConfirmation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
               </Button>
             </div>
@@ -925,29 +1028,28 @@ function RecommendationsTab({
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="t-body2">{fmtDateLabel(rec.startAt)}</div>
-            <h2 style={{ margin: "6px 0 0", fontSize: 36, fontWeight: 900, letterSpacing: "-0.045em", lineHeight: 1.15 }}>
+            <h2 style={{ margin: "6px 0 0", fontSize: "clamp(20px, 6.5vw, 36px)", fontWeight: 900, letterSpacing: "-0.045em", lineHeight: 1.15 }}>
               {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
             </h2>
             <div style={{ marginTop: 18, fontSize: 16, lineHeight: 1.6, letterSpacing: "-0.015em" }}>
-              이 시간엔{" "}
-              <b style={{ color: "var(--color-primary)" }}>{rec.availableCount}명이 가능</b>
-              {rec.maybeCount > 0 && <>, <b style={{ color: "var(--color-maybe-text)" }}>{rec.maybeCount}명은 애매</b></>}
-              {rec.unavailableCount > 0 && <>, <b style={{ color: "var(--color-text-muted)" }}>{rec.unavailableCount}명은 불가</b></>}
-              <span style={{ color: "var(--color-text-2)" }}>예요.</span>
+              <b style={{ color: "var(--color-primary)" }}>{rec.availableCount}명이 가능해요.</b>
+              {rec.maybeCount > 0 && <span style={{ color: "var(--color-maybe-text)" }}> · 애매 {rec.maybeCount}명</span>}
+              {rec.unavailableCount > 0 && <span style={{ color: "var(--color-text-2)" }}> · 불가 {rec.unavailableCount}명</span>}
             </div>
-            <div style={{ marginTop: 14 }}>
+            {hasRequired && <div style={{ marginTop: 14 }}>
               {rec.requiredParticipantSatisfied ? (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 12px", borderRadius: 10, background: "var(--color-primary-soft)", color: "var(--color-primary)", fontSize: 13, fontWeight: 700 }}>
                   <Check size={14} color="var(--color-primary)" stroke={2.5} /> 필수 참석자 모두 가능
                 </span>
               ) : (
                 <span style={{ display: "inline-flex", padding: "8px 12px", borderRadius: 10, background: "var(--color-maybe-soft)", color: "var(--color-maybe-text)", fontSize: 13, fontWeight: 700 }}>
-                  필수 참석자 일부 참여 불가
+                  필수 참석자 중 가능하지 않거나 미응답인 분이 있어요
                 </span>
               )}
-            </div>
+            </div>}
             <div className="recommendation-primary-action" style={{ marginTop: 16 }}>
-              <Button block primary disabled={confirming} onClick={handleConfirmRecommendation}>
+              {confirmAlert}
+              <Button block primary disabled={confirming} onClick={openConfirmation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
               </Button>
             </div>
@@ -958,12 +1060,6 @@ function RecommendationsTab({
           <div className="card tight" style={{ padding: 20 }}>
             <h3 className="t-h3">이 시간의 참여자</h3>
             <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />
-          </div>
-        )}
-        {voteDetailsError && (
-          <div className="card tight" style={{ padding: 20 }}>
-            <p role="alert" className="t-body2" style={{ marginBottom: 10 }}>참여자 상세를 불러오지 못했어요.</p>
-            <Button onClick={onVoteDetailsRetry}>다시 시도</Button>
           </div>
         )}
 
@@ -978,8 +1074,8 @@ function RecommendationsTab({
                 onClick={() => setSelected(r.rank)}
                 style={{
                   width: "100%", textAlign: "left",
-                  background: selected === r.rank ? "var(--color-primary-soft)" : "var(--color-surface)",
-                  border: selected === r.rank ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
+                  background: rec.rank === r.rank ? "var(--color-primary-soft)" : "var(--color-surface)",
+                  border: rec.rank === r.rank ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
                   borderRadius: 16, padding: "14px 18px",
                   display: "flex", alignItems: "center", gap: 14,
                   fontFamily: "inherit", cursor: "pointer",
@@ -1002,8 +1098,8 @@ function RecommendationsTab({
                     {" · "}<span style={{ color: "var(--color-text-muted)" }}>불가 {r.unavailableCount}</span>
                   </div>
                 </div>
-                {r.requiredParticipantSatisfied && <span className="pill ok" style={{ height: 24, padding: "0 10px", fontSize: 11, flex: "none" }}>필수 OK</span>}
-                <span style={{ color: selected === r.rank ? "var(--color-primary)" : "var(--color-text-muted)", fontSize: 18, transition: "color 160ms, transform 160ms", transform: selected === r.rank ? "translateX(2px)" : "none" }}>›</span>
+                {hasRequired && r.requiredParticipantSatisfied && <span className="pill ok" style={{ height: 24, padding: "0 10px", fontSize: 11, flex: "none" }}>필수 OK</span>}
+                <span style={{ color: rec.rank === r.rank ? "var(--color-primary)" : "var(--color-text-muted)", fontSize: 18, transition: "color 160ms, transform 160ms", transform: rec.rank === r.rank ? "translateX(2px)" : "none" }}>›</span>
               </button>
             ))}
           </div>
@@ -1017,6 +1113,12 @@ function RecommendationsTab({
             <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />
           </div>
         )}
+        {voteDetailsError && (
+          <div className="card tight" style={{ padding: 20 }}>
+            <p role="alert" className="t-body2" style={{ marginBottom: 10 }}>참여자 상세를 불러오지 못했어요.</p>
+            <Button onClick={onVoteDetailsRetry}>다시 시도</Button>
+          </div>
+        )}
       </div>
 
       {/* RIGHT — 확정 패널 */}
@@ -1028,12 +1130,12 @@ function RecommendationsTab({
             {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
           </h3>
           <p className="t-cap" style={{ marginBottom: 14 }}>{fmtDateLabel(rec.startAt)}</p>
-          {confirmError && <p style={{ fontSize: 13, color: "var(--color-accent)", margin: "0 0 8px" }}>{confirmError}</p>}
+          {confirmAlert}
           <Button
             block primary
             disabled={confirming}
             leftIcon={<Check size={18} color="#fff" stroke={2.5} />}
-            onClick={handleConfirmRecommendation}
+            onClick={openConfirmation}
           >
             {confirming ? "확정 중…" : "이 시간으로 확정"}
           </Button>
@@ -1070,9 +1172,36 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   const [voteDetails, setVoteDetails] = useState<VoteDetailsResponse | null>(null);
   const [voteDetailsError, setVoteDetailsError] = useState(false);
 
+  // 스케줄러가 상태를 갱신하기 전에도 만료된 초대 링크는 노출하지 않는다.
+  useEffect(() => {
+    if (meeting?.status !== "COLLECTING") return;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      const left = Date.parse(meeting.responseDeadline) - Date.now();
+      if (left <= 0) {
+        setMeeting(current => current === meeting ? { ...meeting, status: "READY_TO_CONFIRM" } : current);
+      } else {
+        timer = window.setTimeout(check, Math.min(left, 86_400_000));
+      }
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [meeting]);
+
   const fetchMeeting = useCallback(() => {
     getMeeting(mid)
-      .then(setMeeting)
+      .then((data) => {
+        if (data.status === "CONFIRMED") {
+          router.replace(`/meetings/${mid}/confirmed`);
+          return;
+        }
+        setMeeting(data);
+      })
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
           router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
@@ -1082,10 +1211,16 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
       });
   }, [mid, router]);
 
+  const recommendationsRequest = useRef(0);
   const fetchRecommendations = useCallback(() => {
+    const request = ++recommendationsRequest.current;
     getRecommendations(mid)
-      .then((res) => setRecs(res.recommendations))
-      .catch(() => setRecsError(true));
+      .then((res) => {
+        if (request === recommendationsRequest.current) setRecs(res.recommendations);
+      })
+      .catch(() => {
+        if (request === recommendationsRequest.current) setRecsError(true);
+      });
   }, [mid]);
 
   const loadRecommendations = useCallback(() => {
@@ -1108,8 +1243,16 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     fetchAggregate();
   }, [fetchAggregate]);
 
+  const voteRequest = useRef(0);
   const fetchVoteDetails = useCallback(() => {
-    getVoteDetails(mid).then(setVoteDetails).catch(() => setVoteDetailsError(true));
+    const request = ++voteRequest.current;
+    getVoteDetails(mid)
+      .then((details) => {
+        if (request === voteRequest.current) setVoteDetails(details);
+      })
+      .catch(() => {
+        if (request === voteRequest.current) setVoteDetailsError(true);
+      });
   }, [mid]);
 
   const loadVoteDetails = useCallback(() => {
@@ -1118,12 +1261,18 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     fetchVoteDetails();
   }, [fetchVoteDetails]);
 
-  const refreshParticipantData = useCallback(() => {
-    fetchMeeting();
-    loadAggregate();
+  // 필수 참석자를 바꾸면 추천 ID가 새로 발급되므로 상세도 함께 갱신한다.
+  const refreshRecommendations = useCallback(() => {
     loadRecommendations();
     loadVoteDetails();
-  }, [fetchMeeting, loadAggregate, loadRecommendations, loadVoteDetails]);
+  }, [loadRecommendations, loadVoteDetails]);
+
+  const refreshParticipantData = useCallback(() => {
+    setMeeting(null);
+    fetchMeeting();
+    loadAggregate();
+    refreshRecommendations();
+  }, [fetchMeeting, loadAggregate, refreshRecommendations]);
 
   useEffect(() => {
     if (!getToken()) { router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`); return; }
@@ -1133,6 +1282,10 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     fetchAggregate();
     fetchVoteDetails();
   }, [router, fetchMeeting, fetchAggregate, fetchRecommendations, fetchVoteDetails]);
+
+  if (!meeting && !meetingError) {
+    return <main className="screen white"><p role="status" style={{ margin: "auto" }}>모임을 불러오는 중…</p></main>;
+  }
 
   return (
     <div style={{ minHeight: "100dvh", background: "var(--color-bg)" }}>
@@ -1152,29 +1305,37 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
           <span style={{ color: "var(--color-text)", fontWeight: 700 }}>{meeting?.title ?? "–"}</span>
         </div>
 
-        <MeetingHero
-          meeting={meeting}
-          onUpdated={(m) => { setMeeting(m); loadAggregate(); }}
-        />
-        <PageTabs tab={tab} setTab={setTab} />
+        {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
+          <MeetingHero
+            meeting={meeting}
+            onUpdated={(m) => { setMeeting(m); loadAggregate(); refreshRecommendations(); }}
+          />
+          <PageTabs tab={tab} setTab={setTab} />
 
-        {tab === "aggregate"
-          ? <AggregateTab slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
-          : (
-              <RecommendationsTab
-                recs={recs}
-                meeting={meeting}
-                meetingId={mid}
-                voteDetails={voteDetails}
-                voteDetailsError={voteDetailsError}
-                error={recsError}
-                onRetry={loadRecommendations}
-                onVoteDetailsRetry={loadVoteDetails}
-                onConfirmed={() => setRecs([])}
-                onRecommendationsChanged={loadRecommendations}
-                onParticipantsChanged={refreshParticipantData}
-              />
-            )}
+          {tab === "aggregate"
+            ? <AggregateTab slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
+            : (
+                <RecommendationsTab
+                  recs={recs}
+                  meeting={meeting}
+                  meetingId={mid}
+                  voteDetails={voteDetails}
+                  voteDetailsError={voteDetailsError}
+                  error={recsError}
+                  onRetry={refreshRecommendations}
+                  onVoteDetailsRetry={loadVoteDetails}
+                  onConfirmed={() => setRecs([])}
+                  onRecommendationsChanged={refreshRecommendations}
+                  onParticipantsChanged={refreshParticipantData}
+                />
+              )}
+        </> : meeting && (
+          <div className="card">
+            <h1 className="t-h2">{meeting.title}</h1>
+            <p className="t-body2">{meeting.status === "CLOSED" ? "종료된 모임이에요." : "아직 응답 수집을 시작하지 않았어요."}</p>
+            <Link className="btn outline" href="/meetings">내 모임으로</Link>
+          </div>
+        )}
       </main>
     </div>
   );

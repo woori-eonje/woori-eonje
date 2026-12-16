@@ -4,7 +4,8 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/primitives";
-import { ApiError } from "@/lib/api";
+import { clearToken, ApiError } from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errors";
 import { resetPassword } from "@/lib/auth";
 
 export default function ResetPasswordPage() {
@@ -43,16 +44,13 @@ function ResetPasswordForm() {
     setError(null);
     try {
       await resetPassword(token, password);
+      clearToken();
       setCompleted(true);
     } catch (e) {
       if (e instanceof ApiError && e.code === "PASSWORD_RESET_TOKEN_INVALID") {
         setError("유효하지 않거나 만료된 링크예요. 재설정 링크를 다시 받아 주세요.");
       } else {
-        setError(
-          e instanceof ApiError
-            ? e.message
-            : "비밀번호를 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.",
-        );
+        setError(getApiErrorMessage(e, "비밀번호를 바꾸지 못했어요. 잠시 후 다시 시도해 주세요."));
       }
     } finally {
       setLoading(false);

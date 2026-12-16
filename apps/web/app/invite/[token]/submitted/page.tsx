@@ -4,23 +4,19 @@ import { use, useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { TopBar, Button } from "@/components/primitives";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
-import { loadParticipant } from "@/lib/participant";
-import { fetchMyPicks } from "@/lib/availability";
+import { loadParticipant, type StoredParticipant } from "@/lib/participant";
+import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
+import { fetchMyPicks, fetchSlots } from "@/lib/availability";
 import { getApiErrorMessage } from "@/lib/errors";
 import type { SlotState } from "@/types/meeting";
-
-function deadlineLeft(iso: string): string {
-  const diff = new Date(iso).getTime() - Date.now();
-  if (diff <= 0) return "마감됨";
-  const h = Math.floor(diff / 3600000);
-  return h < 24 ? `${h}시간` : `${Math.floor(h / 24)}일 ${h % 24}시간`;
-}
 
 export default function SubmittedPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const router = useRouter();
   const [vm, setVm] = useState<InviteVM | null>(null);
-  const [responseDeadline, setResponseDeadline] = useState<string | null>(null);
+  const [respondent, setRespondent] = useState<StoredParticipant | null>(null);
+  const [totalSlots, setTotalSlots] = useState(0);
+  const verifyParticipant = useParticipantGuard(token, respondent);
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -32,19 +28,24 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
     }
     fetchInvite(token)
       .then(async (dto) => {
-        if (dto.status === "CONFIRMED") {
+        if (dto.status !== "COLLECTING" || Date.parse(dto.responseDeadline) <= Date.now()) {
           router.replace(`/invite/${token}`);
           return;
         }
+        const [days, myPicks] = await Promise.all([
+          fetchSlots(dto.meetingId),
+          fetchMyPicks(dto.meetingId, participant.editToken, participant.participantId),
+        ]);
+        if (!verifyParticipant(participant)) return;
         setVm(toInviteVM(dto));
-        setResponseDeadline(dto.responseDeadline);
-        const myPicks = await fetchMyPicks(dto.meetingId, participant.editToken);
+        setRespondent(participant);
+        setTotalSlots(days.reduce((count, day) => count + day.slots.length, 0));
         setPicks(myPicks);
       })
       .catch((error) => {
         setLoadError(getApiErrorMessage(error, "응답 요약을 불러오지 못했어요."));
       });
-  }, [token, router]);
+  }, [token, router, verifyParticipant]);
 
   useEffect(() => {
     fetchSummary();
@@ -60,11 +61,28 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
     return { ok, m, x };
   }, [picks]);
 
-  const hasData = Object.keys(picks).length > 0;
+  const answered = summary.ok + summary.m + summary.x;
+  if (!vm || !respondent || answered === 0) {
+    return (
+      <div className="screen white">
+        <div className="scroll center col" style={{ padding: 24 }}>
+          {loadError ? (
+            <>
+              <p className="t-body2" role="alert">{loadError}</p>
+              <Button onClick={() => { setLoadError(null); fetchSummary(); }}>다시 시도</Button>
+            </>
+          ) : (
+            <p className="t-body2">{vm ? "아직 제출한 응답이 없어요." : "응답을 확인하고 있어요…"}</p>
+          )}
+          <Button variant="ghost" onClick={() => router.replace(`/invite/${token}`)}>모임 정보 다시 보기</Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="screen">
-      <TopBar title={vm?.title ?? "모임"} />
+      <TopBar title={vm.title} />
 
       <div style={{
         padding: "16px 20px",
@@ -92,7 +110,10 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
 
         <h2 className="t-h1" style={{ marginTop: 4 }}>응답을 보냈어요</h2>
         <p className="t-body" style={{ color: "var(--color-text-2)", maxWidth: 280 }}>
-          결과는 마감일에 알려드릴게요. 마감 전까지는 언제든 응답을 수정할 수 있어요.
+          응답 마감 전까지 이 링크에서 수정할 수 있어요. 확정 일정은 모임장에게 확인해 주세요.
+          {respondent.editToken !== null && (
+            <span style={{ display: "block", marginTop: 8 }}>다른 기기에서 수정하려면 닉네임과 참여 PIN을 기억해 주세요.</span>
+          )}
         </p>
 
         {/* Summary card */}
@@ -102,24 +123,12 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
           borderRadius: 16, padding: 14,
           display: "flex", flexDirection: "column", gap: 6,
         }}>
-          <div className="t-cap">내 응답 요약</div>
+          <div className="t-cap" style={{ overflowWrap: "anywhere" }}>{respondent.guestName}님의 응답 요약</div>
           <div className="t-body" style={{ fontWeight: 700 }}>
-            {loadError
-              ? loadError
-              : hasData
-                ? `가능 ${summary.ok}개 · 애매 ${summary.m}개 · 불가 ${summary.x}개`
-                : "불러오는 중…"}
+            가능 {summary.ok}개 · 애매 {summary.m}개 · 불가 {summary.x}개
           </div>
-          {loadError && (
-            <Button onClick={() => { setLoadError(null); fetchSummary(); }}>
-              다시 시도
-            </Button>
-          )}
-          {responseDeadline && (
-            <div className="t-cap">
-              마감까지 <b style={{ color: "var(--color-primary)" }}>{deadlineLeft(responseDeadline)}</b> 남았어요
-            </div>
-          )}
+          <div className="t-body2">미응답 {totalSlots - answered}개</div>
+          <div className="t-cap">응답 마감 {vm.deadlineLabel}</div>
         </div>
       </div>
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/primitives";
-import { ApiError } from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errors";
 import { requestPasswordReset } from "@/lib/auth";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -24,11 +24,7 @@ export default function ForgotPasswordPage() {
       await requestPasswordReset(normalizedEmail);
       setSubmitted(true);
     } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
-      );
+      setError(getApiErrorMessage(e, "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."));
     } finally {
       setLoading(false);
     }
