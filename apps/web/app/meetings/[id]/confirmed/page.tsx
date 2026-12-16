@@ -72,14 +72,16 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
   };
 
   const handleCopy = async () => {
-    if (!meeting?.inviteUrl) return;
+    if (!meeting || !confirmedDateLine || !confirmedTimeLine) return;
     setActionError(null);
     try {
-      await navigator.clipboard.writeText(meeting.inviteUrl);
+      const text = `${meeting.title}\n${confirmedDateLine} ${confirmedTimeLine}`;
+      const validLink = meeting.inviteUrl && Date.parse(meeting.responseDeadline) > Date.now();
+      await navigator.clipboard.writeText(validLink ? `${text}\n${meeting.inviteUrl}` : text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setActionError("공유 링크를 복사하지 못했어요. 다시 시도해 주세요.");
+      setActionError("일정을 복사하지 못했어요. 다시 시도해 주세요.");
     }
   };
 
@@ -87,7 +89,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
     ? formatInTimeZone(meeting.confirmedStartAt, TZ, "M.d (EEE)", { locale: ko })
     : null;
   const confirmedTimeLine = (meeting?.confirmedStartAt && meeting?.confirmedEndAt)
-    ? `${formatInTimeZone(meeting.confirmedStartAt, TZ, "a h:mm", { locale: ko })} – ${formatInTimeZone(meeting.confirmedEndAt, TZ, "h:mm")}`
+    ? `${formatInTimeZone(meeting.confirmedStartAt, TZ, "a h:mm", { locale: ko })} – ${formatInTimeZone(meeting.confirmedEndAt, TZ, "a h:mm", { locale: ko })}`
     : null;
 
   return (
@@ -173,8 +175,8 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
             <Calendar size={20} color="var(--color-primary)" />
           </span>
           <div style={{ flex: 1 }}>
-            <div className="t-body" style={{ fontWeight: 700 }}>캘린더에 추가</div>
-            <div className="t-cap">Google · Apple · .ics 파일</div>
+            <div className="t-body" style={{ fontWeight: 700 }}>캘린더 파일 받기</div>
+            <div className="t-cap">다운로드한 .ics 파일을 캘린더에서 열어 주세요.</div>
           </div>
           <button
             onClick={handleCalendar}
@@ -193,7 +195,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           background: "var(--color-primary-soft)", borderRadius: 14,
           padding: "12px 16px", fontSize: 13, lineHeight: 1.6, color: "var(--color-primary)", fontWeight: 600,
         }}>
-          이 링크를 공유하면 참여자들도 확정된 일정을 확인할 수 있어요.
+          모임 이름과 확정 시간을 복사해 참여자에게 알려 주세요.
         </div>
       </div>
 
@@ -201,10 +203,11 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
         <Button
           block
           primary
+          disabled={!confirmedTimeLine}
           onClick={handleCopy}
           leftIcon={<Share size={18} color="#fff" />}
         >
-          {copied ? "링크 복사됨!" : "공유 링크 복사"}
+          {copied ? "일정 복사됨!" : "확정 일정 복사"}
         </Button>
         <button
           onClick={() => router.push("/meetings")}

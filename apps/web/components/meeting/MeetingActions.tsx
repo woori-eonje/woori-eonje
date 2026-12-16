@@ -25,6 +25,10 @@ export function MeetingActions({
 
   const editable = meeting.status === "COLLECTING" && meeting.respondedCount === 0;
 
+  const editReason = meeting.status !== "COLLECTING"
+    ? "응답 수집 중에만 모임을 수정할 수 있어요."
+    : "이미 응답이 있어 모임 정보와 마감일을 수정할 수 없어요.";
+
   const handleDelete = async () => {
     setDeleting(true);
     setError(null);
@@ -42,7 +46,7 @@ export function MeetingActions({
       <Button
         outline
         disabled={!editable}
-        title={editable ? undefined : "수집 중이고 응답자가 없을 때만 수정할 수 있어요"}
+        aria-describedby={editable ? undefined : "edit-reason"}
         onClick={() => setEditOpen(true)}
       >
         수정
@@ -51,6 +55,7 @@ export function MeetingActions({
         삭제
       </Button>
 
+      {!editable && <p id="edit-reason" className="t-cap" style={{ width: "100%", color: "var(--color-text-2)" }}>{editReason}</p>}
       {editOpen && (
         <MeetingEditModal
           meeting={meeting}

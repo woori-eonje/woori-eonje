@@ -2,6 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { addDays, startOfDay } from "date-fns";
+import { toZonedTime } from "date-fns-tz";
+import { Clock, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { TopBar, Button } from "@/components/primitives";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Users, BookOpen, Briefcase, Copy, Share } from "@/components/icons";
@@ -77,6 +80,7 @@ function OptionCard({ icon, title, subtitle, active, onClick }: OptionCardProps)
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       style={{
         width: "100%", textAlign: "left",
@@ -116,19 +120,16 @@ function OptionCard({ icon, title, subtitle, active, onClick }: OptionCardProps)
 }
 
 /* ── Duration quick-select ── */
-const DURATIONS = ["1시간", "2시간", "3시간", "4시간", "5시간+"];
+const DURATIONS = [1, 2, 3, 4, 5];
 const TIME_RANGES = [
-  { id: "evening", label: "저녁",      sub: "18:00 – 23:00" },
-  { id: "daytime", label: "낮",        sub: "09:00 – 18:00" },
-  { id: "allday",  label: "하루 전체", sub: "09:00 – 22:00" },
-  { id: "custom",  label: "직접 설정", sub: "시작 ~ 종료 입력" },
+  { id: "evening", label: "저녁",      sub: "18:00 – 23:00", icon: Moon },
+  { id: "daytime", label: "낮",        sub: "09:00 – 18:00", icon: Sun },
+  { id: "allday",  label: "하루 전체", sub: "09:00 – 22:00", icon: Clock },
+  { id: "custom",  label: "직접 설정", sub: "시작 ~ 종료 입력", icon: SlidersHorizontal },
 ];
 
 const KIND_TO_CAT: Record<string, MeetingCategory> = {
   friend: "FRIEND", study: "STUDY", business: "BUSINESS",
-};
-const DURATION_H: Record<string, number> = {
-  "1시간": 1, "2시간": 2, "3시간": 3, "4시간": 4, "5시간+": 5,
 };
 const RANGE_TIME: Record<string, { s: string; e: string }> = {
   "evening": { s: "18:00", e: "23:00" },
@@ -159,7 +160,7 @@ function ymdLabel(ymd: string): { md: string; dow: string } {
 interface WizardData {
   name: string; desc: string; kind: string;
   from?: Date; to?: Date; due?: Date;
-  duration: string; range: string;
+  duration: number; range: string;
   customStart: string; customEnd: string;
   /** 특정 날짜만 고르기 모드 */
   useSpecificDates: boolean;
@@ -173,7 +174,7 @@ export default function WizardPage() {
   const [data, setData] = useState<WizardData>({
     name: "", desc: "", kind: "",
     from: undefined, to: undefined, due: undefined,
-    duration: "", range: "evening",
+    duration: 0, range: "evening",
     customStart: "09:00", customEnd: "22:00",
     useSpecificDates: false, selectedDates: [],
   });
@@ -183,12 +184,29 @@ export default function WizardPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+  const customHours = parseInt(data.customEnd, 10) - parseInt(data.customStart, 10);
+  const invalidTime = data.range === "custom" && !(customHours >= Math.max(1, data.duration));
 
   useEffect(() => {
     if (!getToken()) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
   }, [router]);
 
-  const set = (patch: Partial<WizardData>) => setData((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<WizardData>) => {
+    setCreateError(null);
+    setData((d) => ({ ...d, ...patch }));
+  };
+
+  function changePeriod(from?: Date, to?: Date) {
+    const end = from && to && to >= from && to <= addDays(from, 29) ? to : undefined;
+    set({
+      from,
+      to: end,
+      due: end && data.due && data.due <= end ? data.due : undefined,
+      selectedDates: from && end
+        ? data.selectedDates.filter((date) => date >= toYMD(from) && date <= toYMD(end))
+        : [],
+    });
+  }
 
   const meetingHref = () => {
     return `/meetings/${meetingId}/dashboard`;
@@ -196,7 +214,11 @@ export default function WizardPage() {
 
   const handleNext = async () => {
     if (step !== 3) { setStep((s) => Math.min(s + 1, STEPS.length)); return; }
-    if (meetingId !== null) { setStep(4); return; }  // 이미 생성된 경우 재사용
+    if (creating || meetingId !== null || invalidTime) return;
+    if (!data.due || Date.parse(toDeadlineISO(data.due)) <= Date.now()) {
+      setCreateError("마감 시각이 지났어요. 이전 단계에서 마감일을 다시 골라주세요.");
+      return;
+    }
     setCreating(true);
     setCreateError(null);
     try {
@@ -205,15 +227,15 @@ export default function WizardPage() {
         : (RANGE_TIME[data.range] ?? RANGE_TIME.evening);
       const useDates = data.useSpecificDates && data.selectedDates.length > 0;
       const res = await createMeeting({
-        title: data.name,
-        description: data.desc || null,
+        title: data.name.trim(),
+        description: data.desc.trim() || null,
         category: KIND_TO_CAT[data.kind],
         startDate: toYMD(data.from!),
         endDate: toYMD(data.to!),
         availableStartTime: tr.s,
         availableEndTime: tr.e,
-        durationHours: DURATION_H[data.duration] ?? 2,
-        responseDeadline: toDeadlineISO(data.due!),
+        durationHours: data.duration,
+        responseDeadline: toDeadlineISO(data.due),
         // 특정 날짜 모드면 선택한 날짜만 슬롯 생성(범위는 그대로 30일 상한·마감 기준).
         ...(useDates ? { dates: data.selectedDates } : {}),
       });
@@ -230,17 +252,19 @@ export default function WizardPage() {
   const handleCopy = async () => {
     if (!inviteUrl) return;
     setShareError(null);
+    setCopied(false);
     try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setShareError("초대 링크를 복사하지 못했어요. 다시 시도해 주세요.");
+      setShareError("초대 링크를 복사하지 못했어요. 위 링크를 눌러 직접 복사해 주세요.");
     }
   };
 
   const handleShare = async () => {
     if (!inviteUrl) return;
+    setShareError(null);
     if (navigator.share) {
       try {
         await navigator.share({
@@ -259,8 +283,8 @@ export default function WizardPage() {
   return (
     <div className="screen">
       <TopBar
-        title="새 모임 만들기"
-        onBack={step === 1 ? () => router.back() : () => setStep((s) => s - 1)}
+        title={step === 4 ? "모임을 만들었어요" : "새 모임 만들기"}
+        onBack={step === 4 || creating ? undefined : step === 1 ? () => router.back() : () => setStep((s) => s - 1)}
       />
       <StepBar current={step} />
 
@@ -268,23 +292,24 @@ export default function WizardPage() {
       {step === 1 && (
         <>
           <div className="scroll" style={{ padding: "20px 20px 96px", display: "flex", flexDirection: "column", gap: 20 }}>
-            <Section q={STEPS[0].q} helper="이름과 한 줄 설명만 적어도 충분해요.">
+            <Section q={STEPS[0].q} helper="모임명을 적고 모임 성격을 골라주세요. 한 줄 설명은 선택이에요.">
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label style={{ fontSize: 13, fontWeight: 700 }}>
+                <label htmlFor="meeting-title" style={{ fontSize: 13, fontWeight: 700 }}>
                   모임명 <span style={{ color: "var(--color-accent)" }}>*</span>
                 </label>
-                <input className="input" placeholder="예) 6월 전시 모임"
+                <input id="meeting-title" className="input" required minLength={2} placeholder="예) 6월 전시 모임"
                   value={data.name} onChange={(e) => set({ name: e.target.value })} maxLength={24} />
+                <span className="t-cap">2~24자로 적어주세요.</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label style={{ fontSize: 13, fontWeight: 700 }}>한 줄 설명</label>
-                <input className="input" placeholder="6월 초에 전시 보러 갈 사람들 일정 조율"
+                <label htmlFor="meeting-description" style={{ fontSize: 13, fontWeight: 700 }}>한 줄 설명</label>
+                <input id="meeting-description" className="input" placeholder="6월 초에 전시 보러 갈 사람들 일정 조율"
                   value={data.desc} onChange={(e) => set({ desc: e.target.value })} maxLength={60} />
                 <span className="t-cap">{data.desc.length}/60</span>
               </div>
             </Section>
 
-            <Section q="모임 성격" sub>
+            <Section q="모임 성격 *" sub>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {[
                   { id: "friend",   icon: <Users size={18} color={data.kind === "friend" ? "var(--color-primary)" : "var(--color-text-2)"} stroke={1.85} />, title: "친구 모임",  sub: "전시, 모임, 가벼운 약속" },
@@ -311,10 +336,10 @@ export default function WizardPage() {
         <>
           <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
             {(() => {
-              const today = new Date();
-              today.setHours(0, 0, 0, 0);
-              const maxEnd = data.from ? new Date(data.from.getTime() + 29 * 86400000) : undefined;
-              const maxDue = data.from ? new Date(data.from.getTime() - 86400000) : undefined;
+              const now = toZonedTime(new Date(), "Asia/Seoul");
+              const today = startOfDay(now);
+              const minDue = now.getHours() === 23 && now.getMinutes() === 59 ? addDays(today, 1) : today;
+              const maxEnd = data.from && addDays(data.from, 29);
               return (
                 <>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -322,8 +347,9 @@ export default function WizardPage() {
                       후보 기간 시작 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
                     <DatePicker
+                      label="후보 기간 시작"
                       value={data.from}
-                      onChange={(d) => set({ from: d, to: undefined, due: undefined, selectedDates: [] })}
+                      onChange={(d) => changePeriod(d, data.to)}
                       placeholder="시작일 선택"
                       fromDate={today}
                     />
@@ -333,10 +359,11 @@ export default function WizardPage() {
                       후보 기간 종료 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
                     <DatePicker
+                      label="후보 기간 종료"
                       value={data.to}
-                      onChange={(d) => set({ to: d, selectedDates: [] })}
+                      onChange={(d) => changePeriod(data.from, d)}
                       placeholder="종료일 선택"
-                      fromDate={data.from ? new Date(data.from.getTime() + 86400000) : today}
+                      fromDate={data.from && data.from > minDue ? data.from : minDue}
                       toDate={maxEnd}
                       disabled={!data.from}
                     />
@@ -366,6 +393,7 @@ export default function WizardPage() {
                                 <button
                                   key={ymd}
                                   type="button"
+                                  aria-pressed={on}
                                   onClick={() => set({
                                     selectedDates: on
                                       ? data.selectedDates.filter((x) => x !== ymd)
@@ -398,14 +426,15 @@ export default function WizardPage() {
                       응답 수집 마감일 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
                     <DatePicker
+                      label="응답 수집 마감일"
                       value={data.due}
                       onChange={(d) => set({ due: d })}
                       placeholder="마감일 선택"
-                      fromDate={today}
-                      toDate={maxDue}
-                      disabled={!data.from}
+                      fromDate={minDue}
+                      toDate={data.to}
+                      disabled={!data.to}
                     />
-                    {data.from && <div className="t-cap">후보 기간 시작일 전날까지 선택 가능</div>}
+                    <div className="t-cap">후보 기간 종료일까지 선택할 수 있어요. 선택한 날 밤 11시 59분(한국 시간)에 마감돼요.</div>
                   </div>
                 </>
               );
@@ -424,13 +453,13 @@ export default function WizardPage() {
       {/* Step 3 */}
       {step === 3 && (
         <>
-          <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
+          <div className="scroll" inert={creating} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
             <Section q={STEPS[2].q} helper="연속으로 가능한 구간을 계산하는 데 사용해요.">
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="t-body2" style={{ fontWeight: 700 }}>예상 소요 시간</div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" as const }}>
                   {DURATIONS.map((d) => (
-                    <button key={d} onClick={() => set({ duration: d })} style={{
+                    <button key={d} aria-pressed={data.duration === d} onClick={() => set({ duration: d })} style={{
                       padding: "8px 14px", borderRadius: 999, fontFamily: "inherit",
                       fontSize: 14, fontWeight: 700, letterSpacing: "-0.015em", cursor: "pointer",
                       border: data.duration === d ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
@@ -438,7 +467,7 @@ export default function WizardPage() {
                       color: data.duration === d ? "var(--color-primary)" : "var(--color-text)",
                       transition: "all 120ms",
                     }}>
-                      {d}
+                      {d}시간
                     </button>
                   ))}
                 </div>
@@ -449,7 +478,7 @@ export default function WizardPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {TIME_RANGES.map((t) => (
                   <OptionCard key={t.id}
-                    icon={null} title={t.label} subtitle={t.sub}
+                    icon={<t.icon size={18} aria-hidden />} title={t.label} subtitle={t.sub}
                     active={data.range === t.id}
                     onClick={() => set({ range: t.id })}
                   />
@@ -457,30 +486,32 @@ export default function WizardPage() {
                 {data.range === "custom" && (
                   <div style={{ display: "flex", gap: 10, alignItems: "center", paddingLeft: 4 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>시작</label>
+                      <label htmlFor="custom-start" style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>시작</label>
                       <input
+                        id="custom-start"
                         className="input"
                         type="time"
                         step="3600"
                         value={data.customStart}
                         onChange={(e) => {
                           const [h] = e.target.value.split(":");
-                          set({ customStart: `${h}:00` });
+                          set({ customStart: h ? `${h}:00` : "" });
                         }}
                         style={{ fontSize: 14 }}
                       />
                     </div>
                     <span style={{ fontSize: 14, color: "var(--color-text-muted)", paddingTop: 20 }}>–</span>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>종료</label>
+                      <label htmlFor="custom-end" style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>종료</label>
                       <input
+                        id="custom-end"
                         className="input"
                         type="time"
                         step="3600"
                         value={data.customEnd}
                         onChange={(e) => {
                           const [h] = e.target.value.split(":");
-                          set({ customEnd: `${h}:00` });
+                          set({ customEnd: h ? `${h}:00` : "" });
                         }}
                         style={{ fontSize: 14 }}
                       />
@@ -491,10 +522,10 @@ export default function WizardPage() {
             </Section>
           </div>
           <div className="bottom-bar">
-            {createError && <p style={{ fontSize: 13, color: "var(--color-accent)", textAlign: "center", margin: 0 }}>{createError}</p>}
-            {shareError && <p role="alert" style={{ fontSize: 13, color: "var(--color-accent)", textAlign: "center", margin: 0 }}>{shareError}</p>}
-            <Button block primary disabled={!data.duration || !data.range || creating} onClick={handleNext}>
-              {creating ? "생성 중…" : "다음"}
+            {createError && <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", textAlign: "center", margin: 0 }}>{createError}</p>}
+            {invalidTime && <p role="alert" className="t-cap">같은 날 안에서 {data.duration || 1}시간 이상 이어지는 시간대를 골라주세요.</p>}
+            <Button block primary disabled={!data.duration || !data.range || invalidTime || creating} onClick={handleNext}>
+              {creating ? "생성 중…" : "모임 만들기"}
             </Button>
           </div>
         </>
@@ -512,10 +543,15 @@ export default function WizardPage() {
                 display: "flex", alignItems: "center", gap: 10,
               }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="t-cap">초대 링크</div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--color-primary)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }}>
-                    {inviteUrl ?? "링크를 불러오는 중…"}
-                  </div>
+                  <label htmlFor="invite-url" className="t-cap">초대 링크</label>
+                  <input
+                    id="invite-url"
+                    readOnly
+                    value={inviteUrl ?? ""}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onClick={(e) => e.currentTarget.select()}
+                    style={{ display: "block", width: "100%", fontSize: 14, fontWeight: 600, color: "var(--color-primary)", marginTop: 2 }}
+                  />
                 </div>
                 <button onClick={handleCopy} className="btn outline" style={{ height: 36, padding: "0 12px", fontSize: 13, flex: "none" }}>
                   <Copy size={14} color="var(--color-primary)" />
@@ -523,6 +559,7 @@ export default function WizardPage() {
                 </button>
               </div>
 
+              {shareError && <p role="alert" className="t-body2" style={{ color: "var(--color-error)" }}>{shareError}</p>}
               <Button block variant="secondary" leftIcon={<Share size={16} color="var(--color-primary)" />} onClick={handleShare}>
                 {copied ? "링크 복사됨!" : "공유하기"}
               </Button>
@@ -542,8 +579,8 @@ export default function WizardPage() {
               <div className="divider" />
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 <div><div className="t-cap">조율 기간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.from ? data.from.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "6.1"} — {data.to ? data.to.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "6.14"}</div></div>
-                <div><div className="t-cap">소요 시간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.duration || "2시간"}</div></div>
-                <div><div className="t-cap">응답 마감</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.due ? data.due.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "5.30"}</div></div>
+                <div><div className="t-cap">소요 시간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.duration}시간</div></div>
+                <div><div className="t-cap">응답 마감</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.due ? data.due.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "–"}</div></div>
               </div>
             </div>
           </div>
