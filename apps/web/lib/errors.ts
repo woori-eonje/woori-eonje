@@ -20,12 +20,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   PARTICIPANT_EDIT_TOKEN_INVALID: "참여자 인증 정보가 만료됐어요. 초대 링크에서 다시 접속해 주세요.",
   NETWORK_ERROR: "서버에 연결할 수 없어요. 네트워크 연결을 확인해 주세요.",
   BAD_RESPONSE: "서버 응답을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  NOT_FOUND: "요청한 내용을 찾을 수 없어요.",
+  TOO_MANY_REQUESTS: "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.",
   INTERNAL_ERROR: "서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.",
 };
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
   if (error.status === 429) return "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.";
-  if (error.status === 404 && error.code === "INTERNAL_ERROR") return "요청한 내용을 찾을 수 없어요.";
   return ERROR_MESSAGES[error.code] ?? fallback;
 }
