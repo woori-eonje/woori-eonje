@@ -333,6 +333,46 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
 
+  /api/meetings/{meetingId}/info:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    patch:
+      tags: [Meetings]
+      operationId: updateMeetingInfo
+      summary: 모임 기본 정보 수정 (모임장 — 제목·설명·응답 마감)
+      description: |
+        슬롯과 무관한 필드만 수정하므로 응답자가 있어도 허용된다. 보낸 필드만 바뀌며 최소 1개가 필요하다.
+        수집 중(COLLECTING)이고 응답 마감 전인 모임만 가능하며, 아니면 409 MEETING_NOT_EDITABLE
+        (마감이 지난 모임을 다시 여는 재오픈은 불가).
+        responseDeadline 은 현재 < 마감 < 첫 후보 시작이어야 하고(위반 시 400), 바꾸면 초대 링크 만료도 같이 갱신된다.
+        기간·시간대·소요 시간 변경은 PATCH /api/meetings/{meetingId}(응답자 0명일 때만)를 쓴다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeetingInfoRequest' }
+      responses:
+        '200':
+          description: 수정 성공
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MeetingDetail' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+
   /api/meetings/{meetingId}/participants:
     parameters:
       - $ref: '#/components/parameters/MeetingId'
@@ -971,6 +1011,16 @@ components:
         password: { type: string, description: '현재 비밀번호 재확인' }
 
     # ── Meetings ──
+    UpdateMeetingInfoRequest:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: [string, 'null'], maxLength: 500 }
+        responseDeadline: { type: string, format: date-time }
+      example:
+        responseDeadline: '2026-05-31T12:00:00+09:00'
+
     CreateMeetingRequest:
       type: object
       required: [title, category, startDate, endDate, availableStartTime, availableEndTime, durationHours, responseDeadline]

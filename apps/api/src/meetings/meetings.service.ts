@@ -14,6 +14,7 @@ import {
   type MeetingSummary,
   type Participant,
   type ParticipantsResponse,
+  type UpdateMeetingInfoRequest,
   ParticipantWindowStatus,
   type RecommendationParticipantDetail,
   type SlotVoteDetail,
@@ -51,6 +52,55 @@ const MAX_PERIOD_DAYS = 30;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+// ── 생성·전체 수정(validate)과 기본 정보 수정(updateMeetingInfo)이 공유하는 필드 검증 ──
+
+function parseTitle(raw: unknown): string {
+  const title = typeof raw === 'string' ? raw.trim() : '';
+  if (title.length < 1 || title.length > 100) {
+    throw new BadRequestException('제목은 1~100자여야 합니다.');
+  }
+  return title;
+}
+
+function parseDescription(raw: unknown): string | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== 'string') {
+    throw new BadRequestException('설명 형식이 올바르지 않습니다.');
+  }
+  if (raw.length > 500) {
+    throw new BadRequestException('설명은 500자 이하여야 합니다.');
+  }
+  return raw;
+}
+
+// 마감: 타임존 오프셋 포함 ISO date-time, 현재 < 마감 < 첫 후보 시작(#49). epoch ms 반환.
+function parseDeadline(raw: unknown, firstSlotStartMs: number): number {
+  // 오프셋이 없으면 서버 로컬 TZ로 해석돼 KST 기준 상·하한과 어긋나므로 거부한다.
+  if (
+    typeof raw !== 'string' ||
+    !/(Z|[+-]\d{2}:\d{2})$/.test(raw) ||
+    Number.isNaN(Date.parse(raw))
+  ) {
+    throw new BadRequestException(
+      '응답 마감 시각은 타임존 오프셋을 포함한 ISO date-time 이어야 합니다.',
+    );
+  }
+  const deadlineMs = Date.parse(raw);
+  // 하한: 마감은 미래여야 한다(이미 지난 마감이면 응답을 받을 수 없는 무의미한 모임).
+  if (deadlineMs <= Date.now()) {
+    throw new BadRequestException('응답 마감은 현재 시각 이후여야 합니다.');
+  }
+  // 상한: 마감은 첫 후보 시작 전이어야 한다(이미 지난 후보에 응답이 들어오지 않게).
+  if (deadlineMs >= firstSlotStartMs) {
+    throw new BadRequestException(
+      '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
+    );
+  }
+  return deadlineMs;
+}
 
 @Injectable()
 export class MeetingsService {
@@ -206,6 +256,90 @@ export class MeetingsService {
     });
 
     return this.getMeeting(meetingId, userId);
+  }
+
+  // PATCH /api/meetings/:meetingId/info — JWT + 모임장 소유. 슬롯과 무관한 필드
+  // (제목·설명·응답 마감)만 수정하므로 응답이 있어도 허용한다(#30, Discussion #36).
+  // 수집 중이고 아직 마감 전인 모임만 — 마감이 지난 모임을 미래 마감으로 되살리는
+  // 재오픈은 막는다. 보낸 필드만 바꾸며, 마감을 바꾸면 초대 링크 만료도 같이 맞춘다.
+  async updateMeetingInfo(
+    meetingId: number,
+    userId: number,
+    body: UpdateMeetingInfoRequest,
+  ): Promise<MeetingDetail> {
+    const meeting = await this.prisma.meeting.findUnique({
+      where: { id: meetingId },
+      select: { id: true, ownerId: true, status: true, responseDeadline: true },
+    });
+    assertMeetingOwner(meeting, userId);
+    if (
+      meeting.status !== MeetingStatus.COLLECTING ||
+      meeting.responseDeadline.getTime() <= Date.now()
+    ) {
+      throw this.meetingInfoNotEditable();
+    }
+    if (!body || typeof body !== 'object') {
+      throw new BadRequestException('요청 본문이 올바르지 않습니다.');
+    }
+
+    const data: {
+      title?: string;
+      description?: string | null;
+      responseDeadline?: Date;
+      inviteTokenExpiresAt?: Date;
+    } = {};
+    if (body.title !== undefined) {
+      data.title = parseTitle(body.title);
+    }
+    if (body.description !== undefined) {
+      data.description = parseDescription(body.description);
+    }
+    if (body.responseDeadline !== undefined) {
+      const firstSlot = await this.prisma.availabilitySlot.findFirst({
+        where: { meetingId },
+        orderBy: { slotStartAt: 'asc' },
+        select: { slotStartAt: true },
+      });
+      // 슬롯 없는 모임은 생성 검증상 생기지 않는다. 있더라도 0 이면 모든 마감이 거부된다.
+      const deadline = new Date(
+        parseDeadline(
+          body.responseDeadline,
+          firstSlot?.slotStartAt.getTime() ?? 0,
+        ),
+      );
+      data.responseDeadline = deadline;
+      // 초대 토큰 만료는 마감과 동기화(생성·전체 수정과 동일 정책).
+      data.inviteTokenExpiresAt = deadline;
+    }
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException(
+        '수정할 항목이 없습니다. title, description, responseDeadline 중 하나 이상을 보내 주세요.',
+      );
+    }
+
+    // 상태·마감 조건부 UPDATE — 사전 체크 이후 스케줄러가 READY_TO_CONFIRM 으로
+    // 바꿨거나 마감이 이미 지났으면(스케줄러 전환 전이라도) 0건 → 409.
+    const { count } = await this.prisma.meeting.updateMany({
+      where: {
+        id: meetingId,
+        status: MeetingStatus.COLLECTING,
+        responseDeadline: { gt: new Date() },
+      },
+      data,
+    });
+    if (count === 0) {
+      throw this.meetingInfoNotEditable();
+    }
+
+    return this.getMeeting(meetingId, userId);
+  }
+
+  private meetingInfoNotEditable(): DomainException {
+    return new DomainException(
+      ErrorCode.MEETING_NOT_EDITABLE,
+      HttpStatus.CONFLICT,
+      '수집 중이고 응답 마감 전인 모임만 수정할 수 있습니다.',
+    );
   }
 
   // GET /api/meetings — JWT 필요. 내가 만든 모임(ORGANIZER) + 회원으로 참여한 모임(PARTICIPANT).
@@ -828,21 +962,8 @@ export class MeetingsService {
       throw new BadRequestException('요청 본문이 올바르지 않습니다.');
     }
 
-    const title = typeof body.title === 'string' ? body.title.trim() : '';
-    if (title.length < 1 || title.length > 100) {
-      throw new BadRequestException('제목은 1~100자여야 합니다.');
-    }
-
-    let description: string | null = null;
-    if (body.description !== undefined && body.description !== null) {
-      if (typeof body.description !== 'string') {
-        throw new BadRequestException('설명 형식이 올바르지 않습니다.');
-      }
-      if (body.description.length > 500) {
-        throw new BadRequestException('설명은 500자 이하여야 합니다.');
-      }
-      description = body.description;
-    }
+    const title = parseTitle(body.title);
+    const description = parseDescription(body.description);
 
     if (!Object.values(MeetingCategory).includes(body.category)) {
       throw new BadRequestException('모임 성격(category)이 올바르지 않습니다.');
@@ -960,33 +1081,12 @@ export class MeetingsService {
       );
     }
 
-    // 마감은 타임존 오프셋(Z 또는 ±HH:MM)이 포함된 ISO date-time 이어야 한다.
-    // 오프셋이 없으면 서버 로컬 TZ로 해석돼 KST 기준 상·하한과 어긋나므로 거부한다.
-    if (
-      typeof body.responseDeadline !== 'string' ||
-      !/(Z|[+-]\d{2}:\d{2})$/.test(body.responseDeadline) ||
-      Number.isNaN(Date.parse(body.responseDeadline))
-    ) {
-      throw new BadRequestException(
-        '응답 마감 시각은 타임존 오프셋을 포함한 ISO date-time 이어야 합니다.',
-      );
-    }
-    const deadlineMs = Date.parse(body.responseDeadline);
-    // 하한: 마감은 미래여야 한다(이미 지난 마감이면 응답을 받을 수 없는 무의미한 모임).
-    if (deadlineMs <= Date.now()) {
-      throw new BadRequestException('응답 마감은 현재 시각 이후여야 합니다.');
-    }
-    // 상한: 마감은 첫 후보 시작 전이어야 한다(이미 지난 후보에 응답이 들어오지 않게).
     // 첫 후보 = dates 중 가장 이른 날짜(없으면 시작일)의 가능 시작 시각, KST.
     const firstDate = dates ? [...dates].sort()[0] : body.startDate;
-    const firstSlotStartMs = Date.parse(
-      `${firstDate}T${body.availableStartTime}:00+09:00`,
+    parseDeadline(
+      body.responseDeadline,
+      Date.parse(`${firstDate}T${body.availableStartTime}:00+09:00`),
     );
-    if (deadlineMs >= firstSlotStartMs) {
-      throw new BadRequestException(
-        '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
-      );
-    }
 
     return {
       title,

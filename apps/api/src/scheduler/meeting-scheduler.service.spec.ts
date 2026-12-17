@@ -6,6 +6,8 @@ import type { PrismaService } from '../prisma/prisma.service';
 // DB 없이 검증한다. meeting.status / responseDeadline 만 모델링.
 function makeFakePrisma(
   meetings: Array<{ id: number; status: MeetingStatus; deadline: Date }>,
+  // 조회 직후 끼어드는 다른 요청(예: 마감 연장)을 흉내 내는 훅.
+  onAfterFindMany: () => void = () => {},
 ) {
   const stateLogs: Array<{
     meetingId: number;
@@ -20,11 +22,18 @@ function makeFakePrisma(
         where,
         data,
       }: {
-        where: { id: number; status: MeetingStatus };
+        where: {
+          id: number;
+          status: MeetingStatus;
+          responseDeadline: { lte: Date };
+        };
         data: { status: MeetingStatus };
       }) => {
         const m = meetings.find(
-          (x) => x.id === where.id && x.status === where.status,
+          (x) =>
+            x.id === where.id &&
+            x.status === where.status &&
+            x.deadline.getTime() <= where.responseDeadline.lte.getTime(),
         );
         if (!m) return Promise.resolve({ count: 0 });
         m.status = data.status;
@@ -57,16 +66,17 @@ function makeFakePrisma(
           status: MeetingStatus;
           responseDeadline: { lte: Date };
         };
-      }) =>
-        Promise.resolve(
-          meetings
-            .filter(
-              (m) =>
-                m.status === where.status &&
-                m.deadline.getTime() <= where.responseDeadline.lte.getTime(),
-            )
-            .map((m) => ({ id: m.id })),
-        ),
+      }) => {
+        const found = meetings
+          .filter(
+            (m) =>
+              m.status === where.status &&
+              m.deadline.getTime() <= where.responseDeadline.lte.getTime(),
+          )
+          .map((m) => ({ id: m.id }));
+        onAfterFindMany();
+        return Promise.resolve(found);
+      },
     },
     $transaction: (fn: (t: typeof tx) => unknown) => Promise.resolve(fn(tx)),
   };
@@ -137,5 +147,21 @@ describe('MeetingSchedulerService.transitionExpiredMeetings', () => {
     expect(first).toBe(1);
     expect(second).toBe(0);
     expect(stateLogs).toHaveLength(1);
+  });
+
+  it('조회 이후 마감이 미래로 연장되면(부분 수정 경합) 전환하지 않는다', async () => {
+    const meetings = [
+      { id: 1, status: MeetingStatus.COLLECTING, deadline: past },
+    ];
+    const { prisma, stateLogs } = makeFakePrisma(meetings, () => {
+      meetings[0].deadline = future; // PATCH /info 로 마감 연장이 먼저 커밋됨
+    });
+    const service = new MeetingSchedulerService(prisma);
+
+    const transitioned = await service.transitionExpiredMeetings(now);
+
+    expect(transitioned).toBe(0);
+    expect(meetings[0].status).toBe(MeetingStatus.COLLECTING);
+    expect(stateLogs).toHaveLength(0);
   });
 });
