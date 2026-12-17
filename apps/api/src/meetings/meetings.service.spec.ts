@@ -51,9 +51,10 @@ function makeBody(
   const endMs = startMs + (periodDays - 1) * MS_PER_DAY;
   const startDate = kstDateString(startMs);
   const endDate = kstDateString(endMs);
-  // 종료일 20:00(KST) — 상한(종료일 다음날 00:00 KST)보다 여유 있게 이르다.
+  // 시작일 08:00(KST) — 상한(첫 후보 시작 = 시작일 09:00 KST)보다 이르고,
+  // 시작일이 내일 이후라 현재보다는 늦다.
   const deadlineMs =
-    Date.parse(`${endDate}T00:00:00+09:00`) + 20 * 60 * 60 * 1000;
+    Date.parse(`${startDate}T00:00:00+09:00`) + 8 * 60 * 60 * 1000;
 
   return {
     title: '조율 기간 테스트',
@@ -89,6 +90,99 @@ describe('MeetingsService.createMeeting — 조율 기간 최대 30일', () => {
     await expect(service.createMeeting(1, makeBody(31))).rejects.toThrow(
       '조율 기간은 최대 30일입니다.',
     );
+  });
+});
+
+describe('MeetingsService.createMeeting — 응답 마감은 첫 후보 시작 전', () => {
+  const service = () =>
+    new MeetingsService(
+      makeFakePrisma(),
+      {} as unknown as RecommendationsService,
+    );
+  // 날짜(KST) + HH:mm → ISO. 첫 후보 시작 시각 계산용.
+  const kstIso = (date: string, time: string, deltaMs = 0) =>
+    new Date(Date.parse(`${date}T${time}:00+09:00`) + deltaMs).toISOString();
+
+  it('첫 후보 시작 1분 전 마감은 통과한다', async () => {
+    const base = makeBody(3);
+    const body = {
+      ...base,
+      responseDeadline: kstIso(base.startDate, '09:00', -60 * 1000),
+    };
+
+    await expect(service().createMeeting(1, body)).resolves.toMatchObject({
+      meetingId: 1,
+    });
+  });
+
+  it('첫 후보 시작과 같은 시각의 마감은 거부한다', async () => {
+    const base = makeBody(3);
+    const body = {
+      ...base,
+      responseDeadline: kstIso(base.startDate, '09:00'),
+    };
+
+    await expect(service().createMeeting(1, body)).rejects.toThrow(
+      '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
+    );
+  });
+
+  it('종료일 안이라도 첫 후보 이후 마감은 거부한다', async () => {
+    const base = makeBody(3);
+    const body = {
+      ...base,
+      responseDeadline: kstIso(base.endDate, '08:00'),
+    };
+
+    await expect(service().createMeeting(1, body)).rejects.toThrow(
+      '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
+    );
+  });
+
+  it('기준은 가능 시작 시각이다(18:00 시작이면 12:00 통과, 18:00 거부)', async () => {
+    const base = makeBody(3, {
+      availableStartTime: '18:00',
+      availableEndTime: '20:00',
+    });
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        responseDeadline: kstIso(base.startDate, '12:00'),
+      }),
+    ).resolves.toMatchObject({ meetingId: 1 });
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        responseDeadline: kstIso(base.startDate, '18:00'),
+      }),
+    ).rejects.toThrow('응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.');
+  });
+
+  it('dates 가 있으면 그중 가장 이른 날짜의 가능 시작 시각이 기준이다', async () => {
+    const base = makeBody(3);
+    const day2 = kstDateString(
+      Date.parse(`${base.startDate}T00:00:00+09:00`) + MS_PER_DAY,
+    );
+    // 순서를 섞어 보내도 가장 이른 날짜(day2)를 기준으로 삼는다.
+    const dates = [base.endDate, day2];
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        dates,
+        responseDeadline: kstIso(day2, '08:59'),
+      }),
+    ).resolves.toMatchObject({ meetingId: 1 });
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        dates,
+        responseDeadline: kstIso(day2, '09:00'),
+      }),
+    ).rejects.toThrow('응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.');
   });
 });
 

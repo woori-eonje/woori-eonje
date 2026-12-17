@@ -956,11 +956,15 @@ export class MeetingsService {
     if (deadlineMs <= Date.now()) {
       throw new BadRequestException('응답 마감은 현재 시각 이후여야 합니다.');
     }
-    // 상한: 마감은 조율 종료일의 끝(다음날 00:00 KST)보다 늦을 수 없다.
-    const endOfEndDateMs = endMs + MS_PER_DAY;
-    if (deadlineMs > endOfEndDateMs) {
+    // 상한: 마감은 첫 후보 시작 전이어야 한다(이미 지난 후보에 응답이 들어오지 않게).
+    // 첫 후보 = dates 중 가장 이른 날짜(없으면 시작일)의 가능 시작 시각, KST.
+    const firstDate = dates ? [...dates].sort()[0] : body.startDate;
+    const firstSlotStartMs = Date.parse(
+      `${firstDate}T${body.availableStartTime}:00+09:00`,
+    );
+    if (deadlineMs >= firstSlotStartMs) {
       throw new BadRequestException(
-        '응답 마감은 조율 종료일보다 이르거나 같아야 합니다.',
+        '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
       );
     }
 

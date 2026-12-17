@@ -23,6 +23,7 @@
 ### 모임 상태머신
 `DRAFT → COLLECTING → READY_TO_CONFIRM → CONFIRMED → CLOSED` (`MeetingStatus` in `@whenwe/types`)
 - 상태별로 가능한 액션을 **서버에서 강제 제한**한다 (예: READY_TO_CONFIRM 이후 참여자 응답 수정 불가).
+- `response_deadline` 범위: **현재 < 마감 < 첫 후보 시작**(첫 후보 = (`dates` 중 가장 이른 날짜, 없으면 시작일)의 가능 시작 시각, KST). 생성·수정 모두 서버에서 검증(#49).
 - `response_deadline` 경과 시 **스케줄러가 COLLECTING → READY_TO_CONFIRM 자동 전환**. **자동 확정은 하지 않음**(모임장이 수동 확정).
 - 중복 확정 방지: 상태 조건부 UPDATE — `UPDATE meetings SET status='CONFIRMED' WHERE id=? AND status IN ('COLLECTING','READY_TO_CONFIRM')`.
 
