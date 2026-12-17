@@ -6,6 +6,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   INVITE_TOKEN_INVALID: "유효하지 않은 초대 링크예요.",
   AVAILABILITY_REQUIRED: "시간을 하나 이상 선택해 주세요.",
   PARTICIPANT_LOGIN_RATE_LIMITED: "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.",
+  PARTICIPANT_PIN_LOCKED: "PIN을 여러 번 틀려서 잠시 잠겼어요. 잠시 후 다시 시도해 주세요.",
   VALIDATION_ERROR: "입력한 내용과 형식을 다시 확인해 주세요.",
   MEETING_NOT_FOUND: "모임을 찾을 수 없어요. 삭제되었거나 접근할 수 없는 모임일 수 있어요.",
   FORBIDDEN_MEETING_OWNER_ONLY: "모임장만 이 작업을 할 수 있어요.",
@@ -27,6 +28,9 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
-  if (error.status === 429) return "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.";
-  return ERROR_MESSAGES[error.code] ?? fallback;
+  // 코드별 문구가 먼저 — 429 라도 PIN 잠금과 IP 제한을 구분해 보여준다. 모르는 429 만 공통 문구.
+  return (
+    ERROR_MESSAGES[error.code] ??
+    (error.status === 429 ? "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요." : fallback)
+  );
 }

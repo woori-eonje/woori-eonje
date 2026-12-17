@@ -675,6 +675,9 @@ paths:
         participantEditToken 을 반환한다. PIN 을 설정한 적 없는 레거시 참여자는
         이 API 로 접근할 수 없다(기존 edit token 방식만 가능).
         브루트포스 방어: 초대+닉네임 단위 5회 실패 시 10분 잠금 + IP 단위 5회/분 제한.
+        - PIN 잠금: 429 PARTICIPANT_PIN_LOCKED + error.retryAt(잠금 해제 시각). 잠기는 5번째 실패부터 반환.
+        - IP 제한: 429 PARTICIPANT_LOGIN_RATE_LIMITED + error.retryAt(차단 해제 시각).
+        - 남은 시도 횟수는 노출하지 않는다.
       security: []
       requestBody:
         required: true
@@ -914,6 +917,10 @@ components:
       properties:
         code: { $ref: '#/components/schemas/ErrorCode' }
         message: { type: string }
+        retryAt:
+          type: string
+          format: date-time
+          description: 다시 시도할 수 있는 시각. 일부 일시 제한(429) 응답(PIN 잠금·PIN 재접속 IP 제한)에만 포함된다.
     Empty:
       type: object
       additionalProperties: false
@@ -954,6 +961,7 @@ components:
         - PARTICIPANT_NICKNAME_TAKEN
         - INVALID_PARTICIPANT_CREDENTIALS
         - PARTICIPANT_LOGIN_RATE_LIMITED
+        - PARTICIPANT_PIN_LOCKED
         - FORBIDDEN_MEETING_OWNER_ONLY
         - RECOMMENDATION_NOT_READY
         - RECOMMENDATION_ALREADY_STARTED

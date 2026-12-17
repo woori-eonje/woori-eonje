@@ -57,6 +57,23 @@ describe('DomainExceptionFilter', () => {
     expect(out.body.error.code).toBe('PARTICIPANT_LOGIN_RATE_LIMITED');
   });
 
+  it('재시도 시각이 있는 DomainException 은 error.retryAt(ISO)을 함께 내보낸다', () => {
+    const retryAt = new Date('2026-12-17T10:03:20.000Z');
+    const out = run(
+      new DomainException(
+        ErrorCode.PARTICIPANT_PIN_LOCKED,
+        HttpStatus.TOO_MANY_REQUESTS,
+        '잠김',
+        retryAt,
+      ),
+    );
+    expect(out.body.error).toEqual({
+      code: 'PARTICIPANT_PIN_LOCKED',
+      message: '잠김',
+      retryAt: '2026-12-17T10:03:20.000Z',
+    });
+  });
+
   it('400 은 VALIDATION_ERROR 와 원래 메시지', () => {
     const out = run(new BadRequestException('제목은 1~100자여야 합니다.'));
     expect(out.status).toBe(400);

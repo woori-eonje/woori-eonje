@@ -293,30 +293,53 @@ describe('InvitesService.participantSession', () => {
     expect(rows[0].pinFailedAttempts).toBe(1);
   });
 
-  it('5회 연속 실패하면 잠기고, 이후 정답이어도 429(PARTICIPANT_LOGIN_RATE_LIMITED)를 던진다', async () => {
+  it('5번째 실패에서 잠기며 바로 429(PARTICIPANT_PIN_LOCKED)+해제 시각을 돌려주고, 잠긴 동안은 정답이어도 같은 응답', async () => {
     const participant = await makeParticipant();
     const rows = [participant];
     const prisma = makeInvitesFakePrisma(meeting, rows);
     const service = new InvitesService(prisma, fakeJwtService);
+    const attempt = (pin: string) =>
+      service.participantSession('invite-1', { guestName: '민수', pin });
+
+    for (let i = 0; i < 4; i++) {
+      await expect(attempt('0000')).rejects.toMatchObject({
+        code: 'INVALID_PARTICIPANT_CREDENTIALS',
+      });
+    }
+    const locked = attempt('0000');
+    await expect(locked).rejects.toMatchObject({
+      code: 'PARTICIPANT_PIN_LOCKED',
+      httpStatus: 429,
+    });
+    expect(rows[0].pinFailedAttempts).toBe(0); // 잠그면서 초기화
+    const lockedUntil = rows[0].pinLockedUntil;
+    expect(lockedUntil).not.toBeNull();
+    await expect(locked).rejects.toMatchObject({ retryAt: lockedUntil });
+
+    // 잠긴 상태에서는 정답 PIN 을 넣어도 같은 잠금 응답(해제 시각 동일).
+    await expect(attempt('1234')).rejects.toMatchObject({
+      code: 'PARTICIPANT_PIN_LOCKED',
+      retryAt: lockedUntil,
+    });
+  });
+
+  it('잠금이 풀린 뒤에는 다시 5회 기회가 있다(한 번 틀려도 재잠금 안 됨)', async () => {
+    const participant = await makeParticipant();
+    const rows = [participant];
+    const prisma = makeInvitesFakePrisma(meeting, rows);
+    const service = new InvitesService(prisma, fakeJwtService);
+    const attempt = (pin: string) =>
+      service.participantSession('invite-1', { guestName: '민수', pin });
 
     for (let i = 0; i < 5; i++) {
-      await expect(
-        service.participantSession('invite-1', {
-          guestName: '민수',
-          pin: '0000',
-        }),
-      ).rejects.toMatchObject({ code: 'INVALID_PARTICIPANT_CREDENTIALS' });
+      await attempt('0000').catch(() => undefined);
     }
-    expect(rows[0].pinFailedAttempts).toBe(5);
-    expect(rows[0].pinLockedUntil).not.toBeNull();
+    rows[0].pinLockedUntil = new Date(Date.now() - 1000); // 잠금 만료
 
-    // 잠긴 상태에서는 정답 PIN 을 넣어도 429.
-    await expect(
-      service.participantSession('invite-1', {
-        guestName: '민수',
-        pin: '1234',
-      }),
-    ).rejects.toMatchObject({ code: 'PARTICIPANT_LOGIN_RATE_LIMITED' });
+    await expect(attempt('0000')).rejects.toMatchObject({
+      code: 'INVALID_PARTICIPANT_CREDENTIALS',
+    });
+    expect(rows[0].pinFailedAttempts).toBe(1);
   });
 
   it('잠금 시간이 지났으면 정답 PIN 재시도가 정상 처리된다', async () => {

@@ -269,7 +269,7 @@ export class InvitesService {
       participant.pinLockedUntil &&
       participant.pinLockedUntil.getTime() > Date.now()
     ) {
-      throw this.participantLoginRateLimited();
+      throw this.participantPinLocked(participant.pinLockedUntil);
     }
 
     const pinOk = await compare(pin, participant.pinHash);
@@ -283,12 +283,15 @@ export class InvitesService {
         select: { pinFailedAttempts: true },
       });
       if (updated.pinFailedAttempts >= PIN_MAX_ATTEMPTS) {
+        const lockedUntil = new Date(Date.now() + PIN_LOCK_DURATION_MS);
+        // 잠글 때 실패 횟수를 0으로 돌린다 — 잠금이 풀리면 다시 5회 기회를 준다
+        // (안 돌리면 해제 후 한 번만 틀려도 곧바로 재잠금돼 '5회 실패 시 잠금' 규칙과 어긋남).
         await this.prisma.participant.update({
           where: { id: participant.id },
-          data: {
-            pinLockedUntil: new Date(Date.now() + PIN_LOCK_DURATION_MS),
-          },
+          data: { pinLockedUntil: lockedUntil, pinFailedAttempts: 0 },
         });
+        // 잠기는 시도에서 바로 해제 시각을 알려 준다(다음 시도에서야 알게 하지 않음).
+        throw this.participantPinLocked(lockedUntil);
       }
       throw this.invalidParticipantCredentials();
     }
@@ -333,11 +336,14 @@ export class InvitesService {
     );
   }
 
-  private participantLoginRateLimited(): DomainException {
+  // PIN 연속 실패 잠금(참여자 단위). IP 단위 제한(PARTICIPANT_LOGIN_RATE_LIMITED)과 코드를
+  // 나눠 사용자가 무엇에 걸렸는지 알 수 있게 하고, 남은 시도 횟수는 노출하지 않는다(#28).
+  private participantPinLocked(lockedUntil: Date): DomainException {
     return new DomainException(
-      ErrorCode.PARTICIPANT_LOGIN_RATE_LIMITED,
+      ErrorCode.PARTICIPANT_PIN_LOCKED,
       HttpStatus.TOO_MANY_REQUESTS,
-      '잠시 후 다시 시도해 주세요.',
+      'PIN을 여러 번 틀려 잠시 잠겼어요. 해제 시각 이후 다시 시도해 주세요.',
+      lockedUntil,
     );
   }
 }
