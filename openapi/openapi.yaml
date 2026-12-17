@@ -155,7 +155,7 @@ paths:
       tags: [Auth]
       operationId: forgotPassword
       summary: 비밀번호 재설정 메일 요청
-      description: 계정 존재 여부와 무관하게 항상 동일한 200 응답을 반환한다. IP 단위 5회/분 제한.
+      description: 계정 존재 여부와 무관하게 항상 동일한 200 응답을 반환한다. IP 단위 5회/분 제한(초과 시 429 TOO_MANY_REQUESTS).
       security: []
       requestBody:
         required: true
@@ -174,6 +174,8 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/Empty' }
         '400':
+          $ref: '#/components/responses/Error'
+        '429':
           $ref: '#/components/responses/Error'
 
   /api/auth/password/reset:
@@ -922,6 +924,8 @@ components:
         - UNAUTHENTICATED
         - PASSWORD_RESET_TOKEN_INVALID
         - VALIDATION_ERROR
+        - NOT_FOUND
+        - TOO_MANY_REQUESTS
         - INTERNAL_ERROR
 
     # ── Auth ──
