@@ -699,6 +699,18 @@ export class MeetingsService {
     const previousStatus = meeting.status;
 
     return this.prisma.$transaction(async (tx) => {
+      // 응답 0건이면 확정할 근거가 없다(#29). 남아 있는 과거 추천 행으로 확정되는 것도 막는다.
+      const responseCount = await tx.participantAvailability.count({
+        where: { meetingId },
+      });
+      if (responseCount === 0) {
+        throw new DomainException(
+          ErrorCode.NO_RESPONSES,
+          HttpStatus.CONFLICT,
+          '응답이 없어 일정을 확정할 수 없습니다.',
+        );
+      }
+
       const recommendation = await tx.recommendationResult.findUnique({
         where: { id: recommendationId },
         select: { id: true, meetingId: true, startAt: true, endAt: true },
@@ -706,6 +718,14 @@ export class MeetingsService {
       // 없거나 이 모임의 추천이 아니면 404.
       if (!recommendation || recommendation.meetingId !== meetingId) {
         throw meetingNotFound();
+      }
+      // 이미 시작한 시간으로는 확정할 수 없다(프론트 canConfirm 과 같은 기준).
+      if (recommendation.startAt.getTime() <= Date.now()) {
+        throw new DomainException(
+          ErrorCode.RECOMMENDATION_ALREADY_STARTED,
+          HttpStatus.CONFLICT,
+          '이미 시작한 시간은 확정할 수 없습니다.',
+        );
       }
 
       // 상태 조건부 UPDATE — COLLECTING/READY_TO_CONFIRM 일 때만 CONFIRMED 로.
@@ -956,11 +976,15 @@ export class MeetingsService {
     if (deadlineMs <= Date.now()) {
       throw new BadRequestException('응답 마감은 현재 시각 이후여야 합니다.');
     }
-    // 상한: 마감은 조율 종료일의 끝(다음날 00:00 KST)보다 늦을 수 없다.
-    const endOfEndDateMs = endMs + MS_PER_DAY;
-    if (deadlineMs > endOfEndDateMs) {
+    // 상한: 마감은 첫 후보 시작 전이어야 한다(이미 지난 후보에 응답이 들어오지 않게).
+    // 첫 후보 = dates 중 가장 이른 날짜(없으면 시작일)의 가능 시작 시각, KST.
+    const firstDate = dates ? [...dates].sort()[0] : body.startDate;
+    const firstSlotStartMs = Date.parse(
+      `${firstDate}T${body.availableStartTime}:00+09:00`,
+    );
+    if (deadlineMs >= firstSlotStartMs) {
       throw new BadRequestException(
-        '응답 마감은 조율 종료일보다 이르거나 같아야 합니다.',
+        '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
       );
     }
 
