@@ -7,6 +7,8 @@ export class DomainException extends Error {
     readonly code: ErrorCode,
     readonly httpStatus: number,
     message: string,
+    // 일시 제한(429)일 때 다시 시도할 수 있는 시각 — 응답 error.retryAt 으로 나간다.
+    readonly retryAt?: Date,
   ) {
     super(message);
     this.name = 'DomainException';
