@@ -183,6 +183,17 @@ export interface CreateMeetingRequest {
 // 응답자가 0명일 때만 허용되며, 날짜/시간/소요 변경 시 슬롯이 재생성된다.
 export type UpdateMeetingRequest = CreateMeetingRequest;
 
+// 모임 기본 정보 수정(PATCH /api/meetings/{meetingId}/info) — 슬롯과 무관한 필드만.
+// 응답이 있어도 수집 중(COLLECTING)이고 마감 전이면 허용. 보낸 필드만 바뀐다(최소 1개).
+export interface UpdateMeetingInfoRequest {
+  /** 1~100자 */
+  title?: string;
+  /** ~500자, null 이면 비움 */
+  description?: string | null;
+  /** ISO 8601 date-time(타임존 오프셋 포함). 현재 < 마감 < 첫 후보 시작 */
+  responseDeadline?: string;
+}
+
 export interface MeetingCreated {
   meetingId: number;
   title: string;

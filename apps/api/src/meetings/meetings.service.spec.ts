@@ -727,3 +727,175 @@ describe('MeetingsService.confirmMeeting — 응답 0명이면 확정 불가', (
     expect(updateMany).not.toHaveBeenCalled();
   });
 });
+
+// updateMeetingInfo 전용 가짜 Prisma — 사전 조회 + 첫 슬롯 조회 + 조건부 updateMany 만 필요.
+// 응답 유무는 이 경로가 아예 보지 않으므로(슬롯을 건드리지 않음) 가짜에 두지 않는다.
+interface InfoUpdateArg {
+  where: { id: number; status: MeetingStatus; responseDeadline: { gt: Date } };
+  data: Record<string, unknown>;
+}
+
+interface InfoMeetingRow extends FakeMeetingRowWithStatus {
+  responseDeadline: Date;
+}
+
+function makeInfoFakePrisma(
+  meeting: InfoMeetingRow,
+  firstSlotStartAt: Date,
+  updatedCount = 1,
+) {
+  const updateMany = jest
+    .fn<Promise<{ count: number }>, [InfoUpdateArg]>()
+    .mockResolvedValue({ count: updatedCount });
+  const findFirstSlot = jest
+    .fn()
+    .mockResolvedValue({ slotStartAt: firstSlotStartAt });
+  const prisma = {
+    meeting: { findUnique: () => Promise.resolve(meeting), updateMany },
+    availabilitySlot: { findFirst: findFirstSlot },
+  };
+  return {
+    prisma: prisma as unknown as PrismaService,
+    updateMany,
+    findFirstSlot,
+  };
+}
+
+describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정(#30)', () => {
+  const OWNER_ID = 1;
+  const HOUR = 60 * 60 * 1000;
+  const firstSlot = new Date(Date.now() + 48 * HOUR);
+  const collecting = {
+    id: 1,
+    ownerId: OWNER_ID,
+    status: MeetingStatus.COLLECTING,
+    responseDeadline: new Date(Date.now() + 24 * HOUR),
+  };
+  const setup = (meeting: InfoMeetingRow = collecting, updatedCount = 1) => {
+    const fake = makeInfoFakePrisma(meeting, firstSlot, updatedCount);
+    const service = new MeetingsService(
+      fake.prisma,
+      {} as unknown as RecommendationsService,
+    );
+    jest
+      .spyOn(service, 'getMeeting')
+      .mockResolvedValue({ meetingId: 1 } as never);
+    return { service, ...fake };
+  };
+
+  it('제목·설명·마감을 수정하고 초대 링크 만료도 마감으로 맞춘다', async () => {
+    const { service, updateMany } = setup();
+    const deadline = new Date(firstSlot.getTime() - HOUR).toISOString();
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: '  새 제목 ',
+        description: null,
+        responseDeadline: deadline,
+      }),
+    ).resolves.toEqual({ meetingId: 1 });
+
+    const arg = updateMany.mock.calls[0][0];
+    expect(arg.data).toEqual({
+      title: '새 제목',
+      description: null,
+      responseDeadline: new Date(deadline),
+      inviteTokenExpiresAt: new Date(deadline),
+    });
+    // 수집 중이고 아직 마감 전인 모임만(재오픈 방지 + 스케줄러 전환과의 경합 방어).
+    expect(arg.where).toMatchObject({
+      id: 1,
+      status: MeetingStatus.COLLECTING,
+    });
+    expect(arg.where.responseDeadline.gt).toBeInstanceOf(Date);
+  });
+
+  it('첫 후보는 이 모임 슬롯 중 가장 이른 시작 시각으로 조회한다', async () => {
+    const { service, findFirstSlot } = setup();
+
+    await service.updateMeetingInfo(1, OWNER_ID, {
+      responseDeadline: new Date(firstSlot.getTime() - HOUR).toISOString(),
+    });
+
+    expect(findFirstSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { meetingId: 1 },
+        orderBy: { slotStartAt: 'asc' },
+      }),
+    );
+  });
+
+  it('지난 시각 마감·빈 제목은 400(부분 수정에서도 공용 검증을 탄다)', async () => {
+    const { service, updateMany } = setup();
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        responseDeadline: new Date(Date.now() - HOUR).toISOString(),
+      }),
+    ).rejects.toThrow('응답 마감은 현재 시각 이후여야 합니다.');
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, { title: '   ' }),
+    ).rejects.toThrow('제목은 1~100자여야 합니다.');
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('마감이 이미 지났으면(스케줄러 전환 전이라도) 본문 검증보다 먼저 409', async () => {
+    const { service, updateMany } = setup({
+      ...collecting,
+      responseDeadline: new Date(Date.now() - HOUR),
+    });
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, { title: '' }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('보낸 필드만 바꾼다(제목만 보내면 마감·슬롯 조회 없음)', async () => {
+    const { service, updateMany, findFirstSlot } = setup();
+
+    await service.updateMeetingInfo(1, OWNER_ID, { title: '제목만' });
+
+    expect(updateMany.mock.calls[0][0].data).toEqual({ title: '제목만' });
+    expect(findFirstSlot).not.toHaveBeenCalled();
+  });
+
+  it('마감이 첫 후보 시작 이후면 400', async () => {
+    const { service, updateMany } = setup();
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        responseDeadline: firstSlot.toISOString(),
+      }),
+    ).rejects.toThrow('응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.');
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('수정할 필드가 하나도 없으면 400', async () => {
+    const { service } = setup();
+
+    await expect(service.updateMeetingInfo(1, OWNER_ID, {})).rejects.toThrow(
+      '수정할 항목이 없습니다.',
+    );
+  });
+
+  it('수집 중이 아니면 409(MEETING_NOT_EDITABLE)', async () => {
+    const { service, updateMany } = setup({
+      ...collecting,
+      status: MeetingStatus.READY_TO_CONFIRM,
+    });
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, { title: 'x' }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('조건부 UPDATE 가 0건이면(마감 경과·경합) 409(MEETING_NOT_EDITABLE)', async () => {
+    const { service } = setup(collecting, 0);
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, { title: 'x' }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+  });
+});

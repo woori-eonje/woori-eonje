@@ -26,6 +26,7 @@ import type {
   Participant,
   ParticipantsResponse,
   SetParticipantRequiredRequest,
+  UpdateMeetingInfoRequest,
   UpdateMeetingRequest,
   VoteDetailsResponse,
 } from '@whenwe/types';
@@ -86,6 +87,18 @@ export class MeetingsController {
     @Body() body: UpdateMeetingRequest,
   ): Promise<MeetingDetail> {
     return this.meetingsService.updateMeeting(meetingId, req.user.id, body);
+  }
+
+  // PATCH /api/meetings/:meetingId/info — 제목·설명·마감만 수정 (JWT + 모임장 소유).
+  // 응답이 있어도 수집 중·마감 전이면 허용(#30).
+  @Patch(':meetingId/info')
+  @UseGuards(JwtAuthGuard)
+  updateMeetingInfo(
+    @Req() req: AuthenticatedRequest,
+    @Param('meetingId', ParseIntPipe) meetingId: number,
+    @Body() body: UpdateMeetingInfoRequest,
+  ): Promise<MeetingDetail> {
+    return this.meetingsService.updateMeetingInfo(meetingId, req.user.id, body);
   }
 
   // DELETE /api/meetings/:meetingId — 모임 삭제 (JWT + 모임장 소유). 봉투 200 + Empty.
