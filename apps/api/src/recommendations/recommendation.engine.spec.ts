@@ -155,12 +155,13 @@ describe('computeRecommendations', () => {
 
   // (f) 모든 메트릭 동률 → slotStartAt, 그다음 slot id 로 결정론적.
   it('(f) 모든 메트릭이 동률이면 slotStartAt → slot id 로 결정론적', () => {
-    // 연속 4슬롯, 응답 없음 → 모든 후보 메트릭 동일(전부 미응답).
+    // 연속 4슬롯, 전 슬롯 가능 → 모든 후보 메트릭 동일.
+    // (응답 0건은 추천 자체를 하지 않으므로(#29) 동률은 균일한 응답으로 만든다.)
     const input: EngineInput = {
       durationHours: 2,
       slots: hourlySlots(4),
       participants: [{ id: 1, isRequired: false }],
-      responses: [],
+      responses: [1, 2, 3, 4].map((slotId) => resp(1, slotId, A)),
     };
     const out1 = computeRecommendations(input);
     const out2 = computeRecommendations(input);
@@ -247,6 +248,18 @@ describe('computeRecommendations', () => {
     const out = computeRecommendations(input);
     expect(out).toHaveLength(5);
     expect(out.map((o) => o.rank)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  // (j) 응답 0건이면 추천하지 않는다(#29).
+  it('(j) 응답이 하나도 없으면 빈 배열(전원 미응답 동률 TOP5 금지)', () => {
+    const input: EngineInput = {
+      durationHours: 1,
+      slots: hourlySlots(3),
+      participants: [{ id: 1, isRequired: false }],
+      responses: [],
+    };
+
+    expect(computeRecommendations(input)).toEqual([]);
   });
 });
 

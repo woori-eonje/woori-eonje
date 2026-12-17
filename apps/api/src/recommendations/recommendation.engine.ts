@@ -90,6 +90,10 @@ export function computeRecommendations(input: EngineInput): RankedCandidate[] {
   if (n < 1 || slots.length < n) {
     return [];
   }
+  // 응답 0건이면 모든 후보가 전원 미응답 동률이라 순위가 무의미 → 추천하지 않는다(#29).
+  if (responses.length === 0) {
+    return [];
+  }
 
   const statusByKey = buildStatusMap(responses);
 

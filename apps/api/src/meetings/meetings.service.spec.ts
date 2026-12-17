@@ -51,9 +51,10 @@ function makeBody(
   const endMs = startMs + (periodDays - 1) * MS_PER_DAY;
   const startDate = kstDateString(startMs);
   const endDate = kstDateString(endMs);
-  // 종료일 20:00(KST) — 상한(종료일 다음날 00:00 KST)보다 여유 있게 이르다.
+  // 시작일 08:00(KST) — 상한(첫 후보 시작 = 시작일 09:00 KST)보다 이르고,
+  // 시작일이 내일 이후라 현재보다는 늦다.
   const deadlineMs =
-    Date.parse(`${endDate}T00:00:00+09:00`) + 20 * 60 * 60 * 1000;
+    Date.parse(`${startDate}T00:00:00+09:00`) + 8 * 60 * 60 * 1000;
 
   return {
     title: '조율 기간 테스트',
@@ -89,6 +90,99 @@ describe('MeetingsService.createMeeting — 조율 기간 최대 30일', () => {
     await expect(service.createMeeting(1, makeBody(31))).rejects.toThrow(
       '조율 기간은 최대 30일입니다.',
     );
+  });
+});
+
+describe('MeetingsService.createMeeting — 응답 마감은 첫 후보 시작 전', () => {
+  const service = () =>
+    new MeetingsService(
+      makeFakePrisma(),
+      {} as unknown as RecommendationsService,
+    );
+  // 날짜(KST) + HH:mm → ISO. 첫 후보 시작 시각 계산용.
+  const kstIso = (date: string, time: string, deltaMs = 0) =>
+    new Date(Date.parse(`${date}T${time}:00+09:00`) + deltaMs).toISOString();
+
+  it('첫 후보 시작 1분 전 마감은 통과한다', async () => {
+    const base = makeBody(3);
+    const body = {
+      ...base,
+      responseDeadline: kstIso(base.startDate, '09:00', -60 * 1000),
+    };
+
+    await expect(service().createMeeting(1, body)).resolves.toMatchObject({
+      meetingId: 1,
+    });
+  });
+
+  it('첫 후보 시작과 같은 시각의 마감은 거부한다', async () => {
+    const base = makeBody(3);
+    const body = {
+      ...base,
+      responseDeadline: kstIso(base.startDate, '09:00'),
+    };
+
+    await expect(service().createMeeting(1, body)).rejects.toThrow(
+      '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
+    );
+  });
+
+  it('종료일 안이라도 첫 후보 이후 마감은 거부한다', async () => {
+    const base = makeBody(3);
+    const body = {
+      ...base,
+      responseDeadline: kstIso(base.endDate, '08:00'),
+    };
+
+    await expect(service().createMeeting(1, body)).rejects.toThrow(
+      '응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.',
+    );
+  });
+
+  it('기준은 가능 시작 시각이다(18:00 시작이면 12:00 통과, 18:00 거부)', async () => {
+    const base = makeBody(3, {
+      availableStartTime: '18:00',
+      availableEndTime: '20:00',
+    });
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        responseDeadline: kstIso(base.startDate, '12:00'),
+      }),
+    ).resolves.toMatchObject({ meetingId: 1 });
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        responseDeadline: kstIso(base.startDate, '18:00'),
+      }),
+    ).rejects.toThrow('응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.');
+  });
+
+  it('dates 가 있으면 그중 가장 이른 날짜의 가능 시작 시각이 기준이다', async () => {
+    const base = makeBody(3);
+    const day2 = kstDateString(
+      Date.parse(`${base.startDate}T00:00:00+09:00`) + MS_PER_DAY,
+    );
+    // 순서를 섞어 보내도 가장 이른 날짜(day2)를 기준으로 삼는다.
+    const dates = [base.endDate, day2];
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        dates,
+        responseDeadline: kstIso(day2, '08:59'),
+      }),
+    ).resolves.toMatchObject({ meetingId: 1 });
+
+    await expect(
+      service().createMeeting(1, {
+        ...base,
+        dates,
+        responseDeadline: kstIso(day2, '09:00'),
+      }),
+    ).rejects.toThrow('응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.');
   });
 });
 
@@ -521,5 +615,115 @@ describe('MeetingsService.deleteParticipant', () => {
     await expect(
       service.deleteParticipant(999, 10, OWNER_ID),
     ).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
+  });
+});
+
+// confirmMeeting 전용 가짜 Prisma — 사전 조회(meeting.findUnique) + 트랜잭션 안의
+// recommendationResult.findUnique / meeting.updateMany / meetingStateLog.create 만 필요.
+function makeConfirmFakePrisma(
+  meeting: FakeMeetingRowWithStatus,
+  recommendation: {
+    id: number;
+    meetingId: number;
+    startAt: Date;
+    endAt: Date;
+  } | null,
+  responseCount = 1,
+) {
+  const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const countResponses = jest.fn().mockResolvedValue(responseCount);
+  const tx = {
+    participantAvailability: { count: countResponses },
+    recommendationResult: {
+      findUnique: () => Promise.resolve(recommendation),
+    },
+    meeting: { updateMany },
+    meetingStateLog: { create: () => Promise.resolve({}) },
+  };
+  const prisma = {
+    meeting: { findUnique: () => Promise.resolve(meeting) },
+    $transaction: (fn: (t: typeof tx) => unknown) => Promise.resolve(fn(tx)),
+  };
+  return {
+    prisma: prisma as unknown as PrismaService,
+    updateMany,
+    countResponses,
+  };
+}
+
+describe('MeetingsService.confirmMeeting — 이미 시작한 추천은 확정 불가', () => {
+  const OWNER_ID = 1;
+  const HOUR = 60 * 60 * 1000;
+  const confirmWith = (startAt: Date) => {
+    const { prisma, updateMany } = makeConfirmFakePrisma(
+      { id: 1, ownerId: OWNER_ID, status: MeetingStatus.READY_TO_CONFIRM },
+      {
+        id: 7,
+        meetingId: 1,
+        startAt,
+        endAt: new Date(startAt.getTime() + HOUR),
+      },
+    );
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+    return { result: service.confirmMeeting(1, OWNER_ID, 7), updateMany };
+  };
+
+  it('시작 전인 추천은 확정한다', async () => {
+    const { result, updateMany } = confirmWith(new Date(Date.now() + HOUR));
+
+    await expect(result).resolves.toMatchObject({
+      status: MeetingStatus.CONFIRMED,
+    });
+    expect(updateMany).toHaveBeenCalled();
+  });
+
+  it('이미 시작한 추천이면 409(RECOMMENDATION_ALREADY_STARTED)를 던지고 확정하지 않는다', async () => {
+    const { result, updateMany } = confirmWith(new Date(Date.now() - HOUR));
+
+    await expect(result).rejects.toMatchObject({
+      code: 'RECOMMENDATION_ALREADY_STARTED',
+      httpStatus: 409,
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('시작 시각이 정확히 지금이면 거부한다(프론트 canConfirm 의 startAt > now 와 같은 경계)', async () => {
+    const now = Date.now();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const { result, updateMany } = confirmWith(new Date(now));
+
+      await expect(result).rejects.toMatchObject({
+        code: 'RECOMMENDATION_ALREADY_STARTED',
+      });
+      expect(updateMany).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('MeetingsService.confirmMeeting — 응답 0명이면 확정 불가', () => {
+  // 응답 0건이면 재계산으로 추천 행이 지워져 있다 — 그래도 404 가 아니라 NO_RESPONSES 여야 한다.
+  it('응답이 하나도 없으면 추천 행이 없어도 409(NO_RESPONSES)를 던지고 확정하지 않는다', async () => {
+    const { prisma, updateMany, countResponses } = makeConfirmFakePrisma(
+      { id: 1, ownerId: 1, status: MeetingStatus.READY_TO_CONFIRM },
+      null,
+      0,
+    );
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+
+    await expect(service.confirmMeeting(1, 1, 7)).rejects.toMatchObject({
+      code: 'NO_RESPONSES',
+      httpStatus: 409,
+    });
+    expect(countResponses).toHaveBeenCalledWith({ where: { meetingId: 1 } });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 });
