@@ -707,6 +707,14 @@ export class MeetingsService {
       if (!recommendation || recommendation.meetingId !== meetingId) {
         throw meetingNotFound();
       }
+      // 이미 시작한 시간으로는 확정할 수 없다(프론트 canConfirm 과 같은 기준).
+      if (recommendation.startAt.getTime() <= Date.now()) {
+        throw new DomainException(
+          ErrorCode.RECOMMENDATION_ALREADY_STARTED,
+          HttpStatus.CONFLICT,
+          '이미 시작한 시간은 확정할 수 없습니다.',
+        );
+      }
 
       // 상태 조건부 UPDATE — COLLECTING/READY_TO_CONFIRM 일 때만 CONFIRMED 로.
       // count===0 이면 그 사이 이미 확정/마감됐다는 뜻(경합) → 409.

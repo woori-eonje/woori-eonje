@@ -511,7 +511,9 @@ paths:
       tags: [Meetings]
       operationId: confirmMeeting
       summary: 일정 확정 (모임장)
-      description: 추천 결과 중 하나를 골라 확정한다. 이미 확정된 모임은 거부된다.
+      description: >-
+        추천 결과 중 하나를 골라 확정한다. 이미 확정된 모임은 409 MEETING_ALREADY_CONFIRMED,
+        시작 시각이 이미 지난 추천은 409 RECOMMENDATION_ALREADY_STARTED 로 거부된다.
       requestBody:
         required: true
         content:
@@ -911,6 +913,7 @@ components:
         - PARTICIPANT_LOGIN_RATE_LIMITED
         - FORBIDDEN_MEETING_OWNER_ONLY
         - RECOMMENDATION_NOT_READY
+        - RECOMMENDATION_ALREADY_STARTED
         - MEETING_NOT_CONFIRMED
         - EMAIL_ALREADY_EXISTS
         - INVALID_CREDENTIALS

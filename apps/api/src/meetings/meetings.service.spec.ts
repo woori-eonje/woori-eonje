@@ -617,3 +617,79 @@ describe('MeetingsService.deleteParticipant', () => {
     ).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
   });
 });
+
+// confirmMeeting 전용 가짜 Prisma — 사전 조회(meeting.findUnique) + 트랜잭션 안의
+// recommendationResult.findUnique / meeting.updateMany / meetingStateLog.create 만 필요.
+function makeConfirmFakePrisma(
+  meeting: FakeMeetingRowWithStatus,
+  recommendation: { id: number; meetingId: number; startAt: Date; endAt: Date },
+) {
+  const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const tx = {
+    recommendationResult: {
+      findUnique: () => Promise.resolve(recommendation),
+    },
+    meeting: { updateMany },
+    meetingStateLog: { create: () => Promise.resolve({}) },
+  };
+  const prisma = {
+    meeting: { findUnique: () => Promise.resolve(meeting) },
+    $transaction: (fn: (t: typeof tx) => unknown) => Promise.resolve(fn(tx)),
+  };
+  return { prisma: prisma as unknown as PrismaService, updateMany };
+}
+
+describe('MeetingsService.confirmMeeting — 이미 시작한 추천은 확정 불가', () => {
+  const OWNER_ID = 1;
+  const HOUR = 60 * 60 * 1000;
+  const confirmWith = (startAt: Date) => {
+    const { prisma, updateMany } = makeConfirmFakePrisma(
+      { id: 1, ownerId: OWNER_ID, status: MeetingStatus.READY_TO_CONFIRM },
+      {
+        id: 7,
+        meetingId: 1,
+        startAt,
+        endAt: new Date(startAt.getTime() + HOUR),
+      },
+    );
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+    return { result: service.confirmMeeting(1, OWNER_ID, 7), updateMany };
+  };
+
+  it('시작 전인 추천은 확정한다', async () => {
+    const { result, updateMany } = confirmWith(new Date(Date.now() + HOUR));
+
+    await expect(result).resolves.toMatchObject({
+      status: MeetingStatus.CONFIRMED,
+    });
+    expect(updateMany).toHaveBeenCalled();
+  });
+
+  it('이미 시작한 추천이면 409(RECOMMENDATION_ALREADY_STARTED)를 던지고 확정하지 않는다', async () => {
+    const { result, updateMany } = confirmWith(new Date(Date.now() - HOUR));
+
+    await expect(result).rejects.toMatchObject({
+      code: 'RECOMMENDATION_ALREADY_STARTED',
+      httpStatus: 409,
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('시작 시각이 정확히 지금이면 거부한다(프론트 canConfirm 의 startAt > now 와 같은 경계)', async () => {
+    const now = Date.now();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const { result, updateMany } = confirmWith(new Date(now));
+
+      await expect(result).rejects.toMatchObject({
+        code: 'RECOMMENDATION_ALREADY_STARTED',
+      });
+      expect(updateMany).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

@@ -12,6 +12,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   MEETING_NOT_EDITABLE: "현재 상태에서는 모임을 수정할 수 없어요.",
   MEETING_ALREADY_CONFIRMED: "이미 확정된 모임이에요.",
   RECOMMENDATION_NOT_READY: "아직 추천 결과가 준비되지 않았어요.",
+  RECOMMENDATION_ALREADY_STARTED: "이미 시작한 시간이라 확정할 수 없어요. 다른 시간을 골라주세요.",
   MEETING_NOT_CONFIRMED: "아직 일정이 확정되지 않았어요.",
   RESPONSE_DEADLINE_PASSED: "응답 마감 시간이 지났어요.",
   PARTICIPANT_NOT_FOUND: "참여자를 찾을 수 없어요. 목록을 새로고침해 주세요.",
