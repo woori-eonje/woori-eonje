@@ -699,6 +699,18 @@ export class MeetingsService {
     const previousStatus = meeting.status;
 
     return this.prisma.$transaction(async (tx) => {
+      // 응답 0건이면 확정할 근거가 없다(#29). 남아 있는 과거 추천 행으로 확정되는 것도 막는다.
+      const responseCount = await tx.participantAvailability.count({
+        where: { meetingId },
+      });
+      if (responseCount === 0) {
+        throw new DomainException(
+          ErrorCode.NO_RESPONSES,
+          HttpStatus.CONFLICT,
+          '응답이 없어 일정을 확정할 수 없습니다.',
+        );
+      }
+
       const recommendation = await tx.recommendationResult.findUnique({
         where: { id: recommendationId },
         select: { id: true, meetingId: true, startAt: true, endAt: true },

@@ -622,10 +622,18 @@ describe('MeetingsService.deleteParticipant', () => {
 // recommendationResult.findUnique / meeting.updateMany / meetingStateLog.create 만 필요.
 function makeConfirmFakePrisma(
   meeting: FakeMeetingRowWithStatus,
-  recommendation: { id: number; meetingId: number; startAt: Date; endAt: Date },
+  recommendation: {
+    id: number;
+    meetingId: number;
+    startAt: Date;
+    endAt: Date;
+  } | null,
+  responseCount = 1,
 ) {
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const countResponses = jest.fn().mockResolvedValue(responseCount);
   const tx = {
+    participantAvailability: { count: countResponses },
     recommendationResult: {
       findUnique: () => Promise.resolve(recommendation),
     },
@@ -636,7 +644,11 @@ function makeConfirmFakePrisma(
     meeting: { findUnique: () => Promise.resolve(meeting) },
     $transaction: (fn: (t: typeof tx) => unknown) => Promise.resolve(fn(tx)),
   };
-  return { prisma: prisma as unknown as PrismaService, updateMany };
+  return {
+    prisma: prisma as unknown as PrismaService,
+    updateMany,
+    countResponses,
+  };
 }
 
 describe('MeetingsService.confirmMeeting — 이미 시작한 추천은 확정 불가', () => {
@@ -691,5 +703,27 @@ describe('MeetingsService.confirmMeeting — 이미 시작한 추천은 확정 �
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('MeetingsService.confirmMeeting — 응답 0명이면 확정 불가', () => {
+  // 응답 0건이면 재계산으로 추천 행이 지워져 있다 — 그래도 404 가 아니라 NO_RESPONSES 여야 한다.
+  it('응답이 하나도 없으면 추천 행이 없어도 409(NO_RESPONSES)를 던지고 확정하지 않는다', async () => {
+    const { prisma, updateMany, countResponses } = makeConfirmFakePrisma(
+      { id: 1, ownerId: 1, status: MeetingStatus.READY_TO_CONFIRM },
+      null,
+      0,
+    );
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+
+    await expect(service.confirmMeeting(1, 1, 7)).rejects.toMatchObject({
+      code: 'NO_RESPONSES',
+      httpStatus: 409,
+    });
+    expect(countResponses).toHaveBeenCalledWith({ where: { meetingId: 1 } });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 });
