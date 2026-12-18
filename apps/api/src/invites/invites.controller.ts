@@ -46,11 +46,12 @@ export class InvitesController {
   }
 
   // POST /api/invites/:inviteToken/participants/session — 비회원 닉네임+PIN 재접속.
-  // IP 단위 5회/분 제한(닉네임+초대 단위 잠금은 서비스 레이어에서 별도 처리).
+  // IP 단위 20회/분 제한 — 같은 와이파이(같은 공인 IP)의 여러 명이 재접속해도 막히지 않을 만큼.
+  // 무차별 대입 상한은 서비스의 참여자별 시도 예약(10분당 5회, 동시 요청 포함)이 맡는다(ADR 0001).
   @Post(':inviteToken/participants/session')
   @HttpCode(200)
   @UseGuards(ParticipantSessionThrottlerGuard)
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   participantSession(
     @Param('inviteToken') inviteToken: string,
     @Body() body: ParticipantSessionRequest,

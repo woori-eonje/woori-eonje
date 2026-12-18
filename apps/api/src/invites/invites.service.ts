@@ -274,24 +274,65 @@ export class InvitesService {
       throw this.invalidParticipantCredentials();
     }
 
-    if (
-      participant.pinLockedUntil &&
-      participant.pinLockedUntil.getTime() > Date.now()
-    ) {
+    const now = new Date();
+    if (participant.pinLockedUntil && participant.pinLockedUntil > now) {
       throw this.participantPinLocked(participant.pinLockedUntil);
+    }
+    // 만료된 잠금은 먼저 정리한다(실패 횟수 0). 아래 시도 예약이 '잠금 없음'을 조건으로 하므로
+    // 필요하고, 잠글 때 횟수를 초기화하지 않던 이전 버전의 행(만료 후에도 횟수 5)도 이걸로 풀린다.
+    // 조건부라 동시 요청이 겹쳐도 새로 걸린 잠금은 건드리지 않는다.
+    if (participant.pinLockedUntil) {
+      await this.prisma.participant.updateMany({
+        where: { id: participant.id, pinLockedUntil: { lte: now } },
+        data: { pinLockedUntil: null, pinFailedAttempts: 0 },
+      });
+    }
+
+    // 시도 예약: PIN 비교 전에 실패 횟수를 원자적으로 1 올린다. 잠겨 있거나 이번 주기의
+    // 5회를 이미 다 썼으면 조건에 맞지 않아 P2025 → 잠금 응답. 그래서 한 IP·여러 IP에서
+    // 동시에 몰아 보내도 잠금 주기당 PIN 비교는 최대 5번이다(ADR 0001 '알려진 제약' 해소).
+    let attempt: number;
+    try {
+      const reserved = await this.prisma.participant.update({
+        where: {
+          id: participant.id,
+          pinLockedUntil: null,
+          pinFailedAttempts: { lt: PIN_MAX_ATTEMPTS },
+        },
+        data: { pinFailedAttempts: { increment: 1 } },
+        select: { pinFailedAttempts: true },
+      });
+      attempt = reserved.pinFailedAttempts;
+    } catch (e) {
+      if (!this.isRecordNotFound(e)) {
+        throw e;
+      }
+      // 이미 잠겼거나, 5회를 다 썼는데 잠금 시각이 아직 없는 상태(5번째 시도가 처리 중이거나,
+      // 그 요청이 재시작 등으로 끊겨 기록하지 못함). 후자가 영구 잠금으로 굳지 않도록 여기서
+      // 실제 잠금을 기록한다 — 조건부라 처리 중이던 요청의 잠금·성공 리셋과 겹쳐도 일관된다.
+      await this.prisma.participant.updateMany({
+        where: {
+          id: participant.id,
+          pinLockedUntil: null,
+          pinFailedAttempts: { gte: PIN_MAX_ATTEMPTS },
+        },
+        data: {
+          pinLockedUntil: new Date(Date.now() + PIN_LOCK_DURATION_MS),
+          pinFailedAttempts: 0,
+        },
+      });
+      const latest = await this.prisma.participant.findUnique({
+        where: { id: participant.id },
+        select: { pinLockedUntil: true },
+      });
+      throw this.participantPinLocked(
+        latest?.pinLockedUntil ?? new Date(Date.now() + PIN_LOCK_DURATION_MS),
+      );
     }
 
     const pinOk = await compare(pin, participant.pinHash);
     if (!pinOk) {
-      // 두 번의 update 로 분리: 잠금 여부 판단에는 DB 가 원자적으로 증가시킨 결과값
-      // (updated.pinFailedAttempts)이 필요하다 — 동시 요청 경합 시 update 이전에
-      // 읽어둔 participant.pinFailedAttempts + 1 은 최신 값이 아닐 수 있기 때문이다.
-      const updated = await this.prisma.participant.update({
-        where: { id: participant.id },
-        data: { pinFailedAttempts: { increment: 1 } },
-        select: { pinFailedAttempts: true },
-      });
-      if (updated.pinFailedAttempts >= PIN_MAX_ATTEMPTS) {
+      if (attempt >= PIN_MAX_ATTEMPTS) {
         const lockedUntil = new Date(Date.now() + PIN_LOCK_DURATION_MS);
         // 잠글 때 실패 횟수를 0으로 돌린다 — 잠금이 풀리면 다시 5회 기회를 준다
         // (안 돌리면 해제 후 한 번만 틀려도 곧바로 재잠금돼 '5회 실패 시 잠금' 규칙과 어긋남).
@@ -324,6 +365,16 @@ export class InvitesService {
       ErrorCode.PARTICIPANT_NICKNAME_TAKEN,
       HttpStatus.CONFLICT,
       '이미 사용 중인 닉네임이에요.',
+    );
+  }
+
+  // Prisma update 대상 없음(P2025) 판별 — isUniqueViolation 과 같은 duck-typing.
+  private isRecordNotFound(e: unknown): boolean {
+    return (
+      typeof e === 'object' &&
+      e !== null &&
+      'code' in e &&
+      (e as { code?: unknown }).code === 'P2025'
     );
   }
 
