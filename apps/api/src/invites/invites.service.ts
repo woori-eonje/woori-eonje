@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DomainException } from '../common/domain-exception';
 import { resolveOptionalUserId } from '../auth/optional-bearer';
 import { normalizeNickname } from './nickname';
+import { buildICS } from '../meetings/ics';
 
 const PIN_PATTERN = /^\d{4}$/;
 const PIN_BCRYPT_ROUNDS = 10; // auth.service.ts 의 BCRYPT_ROUNDS 와 동일 정책.
@@ -44,22 +45,17 @@ export class InvitesService {
       );
     }
 
-    if (
-      meeting.inviteTokenExpiresAt &&
-      meeting.inviteTokenExpiresAt.getTime() <= Date.now()
-    ) {
-      throw new DomainException(
-        ErrorCode.INVITE_TOKEN_EXPIRED,
-        HttpStatus.GONE,
-        '만료된 초대 링크입니다.',
-      );
-    }
+    // 만료(inviteTokenExpiresAt)는 검사하지 않는다 — 만료는 '참여 마감'(등록·PIN 재접속)에만
+    // 적용하고, 결과 조회(상태·확정 일정·인원)는 마감 후에도 링크로 계속 볼 수 있게 한다(#33).
 
-    // 응답 인원: 가능 시간을 1개라도 제출한 참여자 수(대시보드 respondedCount 와 같은 기준).
-    // 인증 없는 공개 링크라 조회가 잦으므로 응답 행을 가져오지 않고 COUNT 한 번으로 센다.
-    const respondedCount = await this.prisma.participant.count({
-      where: { meetingId: meeting.id, availabilities: { some: {} } },
-    });
+    // 등록 인원 + 응답 인원(가능 시간을 1개라도 제출한 참여자, 대시보드 respondedCount 와 같은 기준).
+    // 인증 없는 공개 링크라 조회가 잦으므로 응답 행을 가져오지 않고 COUNT 로 센다.
+    const [participantCount, respondedCount] = await Promise.all([
+      this.prisma.participant.count({ where: { meetingId: meeting.id } }),
+      this.prisma.participant.count({
+        where: { meetingId: meeting.id, availabilities: { some: {} } },
+      }),
+    ]);
 
     return {
       meetingId: meeting.id,
@@ -80,8 +76,50 @@ export class InvitesService {
         ? meeting.confirmedEndAt.toISOString()
         : null,
       organizerName: meeting.owner.nickname,
+      participantCount,
       respondedCount,
     };
+  }
+
+  // GET /api/invites/:inviteToken/calendar.ics — 비회원도 확정 일정을 캘린더에 넣을 수 있게
+  // 공개 제공(#33). 결과 조회와 같이 참여 마감과 무관하다. 내용은 모임장용 ics 와 같다.
+  async getInviteCalendar(inviteToken: string): Promise<string> {
+    const meeting = await this.prisma.meeting.findUnique({
+      where: { inviteToken },
+      select: {
+        id: true,
+        status: true,
+        title: true,
+        description: true,
+        confirmedStartAt: true,
+        confirmedEndAt: true,
+      },
+    });
+    if (!meeting) {
+      throw new DomainException(
+        ErrorCode.INVITE_TOKEN_INVALID,
+        HttpStatus.NOT_FOUND,
+        '유효하지 않은 초대 링크입니다.',
+      );
+    }
+    if (
+      meeting.status !== 'CONFIRMED' ||
+      !meeting.confirmedStartAt ||
+      !meeting.confirmedEndAt
+    ) {
+      throw new DomainException(
+        ErrorCode.MEETING_NOT_CONFIRMED,
+        HttpStatus.CONFLICT,
+        '아직 확정되지 않은 모임입니다.',
+      );
+    }
+    return buildICS({
+      meetingId: meeting.id,
+      title: meeting.title,
+      description: meeting.description,
+      startAt: meeting.confirmedStartAt,
+      endAt: meeting.confirmedEndAt,
+    });
   }
 
   async registerParticipant(

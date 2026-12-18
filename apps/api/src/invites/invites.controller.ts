@@ -6,9 +6,11 @@ import {
   HttpCode,
   Param,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import type {
   InvitePublic,
   ParticipantRegistered,
@@ -16,6 +18,7 @@ import type {
   ParticipantSessionResult,
   RegisterParticipantRequest,
 } from '@whenwe/types';
+import { SkipEnvelope } from '../common/skip-envelope.decorator';
 import { InvitesService } from './invites.service';
 import { ParticipantSessionThrottlerGuard } from './participant-session-throttler.guard';
 
@@ -27,6 +30,23 @@ export class InvitesController {
   @Get(':inviteToken')
   getInvite(@Param('inviteToken') inviteToken: string): Promise<InvitePublic> {
     return this.invitesService.getInvite(inviteToken);
+  }
+
+  // GET /api/invites/:inviteToken/calendar.ics — 확정 일정 iCalendar (인증 불필요, #33).
+  // 모임장용 calendar.ics 와 같이 봉투 없이 raw text/calendar. 미확정이면 409(JSON 봉투).
+  @Get(':inviteToken/calendar.ics')
+  @SkipEnvelope()
+  async getInviteCalendar(
+    @Param('inviteToken') inviteToken: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<string> {
+    const ics = await this.invitesService.getInviteCalendar(inviteToken);
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="woori-eonje.ics"',
+    );
+    return ics;
   }
 
   // POST /api/invites/:inviteToken/participants — 참여자 등록.

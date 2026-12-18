@@ -76,8 +76,12 @@ export class AvailabilityService {
       throw this.meetingNotFound();
     }
 
-    // 응답 수집(COLLECTING) 중일 때만 제출 가능. 마감/확정 이후는 거부.
-    if (meeting.status !== 'COLLECTING') {
+    // 응답 수집(COLLECTING) 중이고 마감 전일 때만 제출 가능. 마감/확정 이후는 거부.
+    // 마감 시각도 직접 본다 — 스케줄러(5분 주기)가 READY_TO_CONFIRM 으로 바꾸기 전 틈에 수정되지 않게(#33).
+    if (
+      meeting.status !== 'COLLECTING' ||
+      meeting.responseDeadline.getTime() <= Date.now()
+    ) {
       throw new DomainException(
         ErrorCode.RESPONSE_DEADLINE_PASSED,
         HttpStatus.CONFLICT,
