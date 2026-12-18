@@ -546,13 +546,13 @@ describe('InvitesService.participantSession', () => {
   });
 });
 
-describe('InvitesService.getInvite — 모임장 이름·응답 인원(#24)', () => {
+describe('InvitesService.getInvite — 모임장 이름·인원(#24, #33)', () => {
   const baseMeeting = {
     id: 1,
     inviteToken: 'invite-1',
-    inviteTokenExpiresAt: null,
+    inviteTokenExpiresAt: null as Date | null,
     title: '송년회',
-    description: null,
+    description: null as string | null,
     category: 'FRIEND',
     status: 'COLLECTING',
     startDate: new Date('2026-12-20T00:00:00Z'),
@@ -561,14 +561,22 @@ describe('InvitesService.getInvite — 모임장 이름·응답 인원(#24)', ()
     availableStartTime: '18:00',
     availableEndTime: '22:00',
     responseDeadline: new Date('2026-12-19T14:59:00Z'),
-    confirmedStartAt: null,
-    confirmedEndAt: null,
+    confirmedStartAt: null as Date | null,
+    confirmedEndAt: null as Date | null,
     owner: { nickname: '지원' },
   };
 
-  function makeGetInviteFakePrisma(respondedCount: number) {
-    const findUnique = jest.fn().mockResolvedValue(baseMeeting);
-    const count = jest.fn().mockResolvedValue(respondedCount);
+  // participant.count 는 두 번 불린다 — 등록 인원(where: meetingId)과 응답 인원(availabilities some).
+  function makeGetInviteFakePrisma(
+    counts: { participant: number; responded: number },
+    meeting: typeof baseMeeting | null = baseMeeting,
+  ) {
+    const findUnique = jest.fn().mockResolvedValue(meeting);
+    const count = jest.fn((args: { where: { availabilities?: unknown } }) =>
+      Promise.resolve(
+        args.where.availabilities ? counts.responded : counts.participant,
+      ),
+    );
     const prisma = {
       meeting: { findUnique },
       participant: { count },
@@ -576,19 +584,24 @@ describe('InvitesService.getInvite — 모임장 이름·응답 인원(#24)', ()
     return { prisma: prisma as unknown as PrismaService, findUnique, count };
   }
 
-  it('모임장 닉네임과 응답 제출 인원을 함께 돌려준다', async () => {
-    const { prisma, findUnique, count } = makeGetInviteFakePrisma(3);
+  it('모임장 닉네임과 등록 인원·응답 제출 인원을 함께 돌려준다', async () => {
+    const { prisma, findUnique, count } = makeGetInviteFakePrisma({
+      participant: 6,
+      responded: 4,
+    });
     const service = new InvitesService(prisma, fakeJwtService);
 
     const invite = await service.getInvite('invite-1');
 
     expect(invite.organizerName).toBe('지원');
-    expect(invite.respondedCount).toBe(3);
+    expect(invite.participantCount).toBe(6);
+    expect(invite.respondedCount).toBe(4);
     // 공개 링크 — 모임장 정보는 닉네임만 가져온다(이메일 등이 새지 않게 고정).
     expect(findUnique).toHaveBeenCalledWith({
       where: { inviteToken: 'invite-1' },
       include: { owner: { select: { nickname: true } } },
     });
+    expect(count).toHaveBeenCalledWith({ where: { meetingId: 1 } });
     // 가능 시간을 1개라도 제출한 참여자만 센다.
     expect(count).toHaveBeenCalledWith({
       where: { meetingId: 1, availabilities: { some: {} } },
@@ -596,11 +609,106 @@ describe('InvitesService.getInvite — 모임장 이름·응답 인원(#24)', ()
   });
 
   it('아직 아무도 응답하지 않았으면 0', async () => {
-    const { prisma } = makeGetInviteFakePrisma(0);
+    const { prisma } = makeGetInviteFakePrisma({
+      participant: 0,
+      responded: 0,
+    });
     const service = new InvitesService(prisma, fakeJwtService);
 
     await expect(service.getInvite('invite-1')).resolves.toMatchObject({
+      participantCount: 0,
       respondedCount: 0,
+    });
+  });
+
+  it('응답 마감(참여 만료) 뒤에도 결과 조회는 된다 — 확정 일정 포함', async () => {
+    const { prisma } = makeGetInviteFakePrisma(
+      { participant: 4, responded: 4 },
+      {
+        ...baseMeeting,
+        status: 'CONFIRMED',
+        inviteTokenExpiresAt: new Date(Date.now() - 1000),
+        confirmedStartAt: new Date('2026-12-20T10:00:00Z'),
+        confirmedEndAt: new Date('2026-12-20T12:00:00Z'),
+      },
+    );
+    const service = new InvitesService(prisma, fakeJwtService);
+
+    await expect(service.getInvite('invite-1')).resolves.toMatchObject({
+      status: 'CONFIRMED',
+      confirmedStartAt: '2026-12-20T10:00:00.000Z',
+      confirmedEndAt: '2026-12-20T12:00:00.000Z',
+    });
+  });
+
+  it('없는 초대 토큰이면 404', async () => {
+    const { prisma } = makeGetInviteFakePrisma(
+      { participant: 0, responded: 0 },
+      null,
+    );
+    const service = new InvitesService(prisma, fakeJwtService);
+
+    await expect(service.getInvite('nope')).rejects.toMatchObject({
+      code: 'INVITE_TOKEN_INVALID',
+    });
+  });
+});
+
+describe('InvitesService.getInviteCalendar — 비회원 캘린더 파일(#33)', () => {
+  const confirmed = {
+    id: 7,
+    status: 'CONFIRMED',
+    title: '송년회',
+    description: null,
+    confirmedStartAt: new Date('2026-12-20T10:00:00Z'),
+    confirmedEndAt: new Date('2026-12-20T12:00:00Z'),
+  };
+  function makeService(meeting: Record<string, unknown> | null) {
+    const findUnique = jest.fn().mockResolvedValue(meeting);
+    const prisma = { meeting: { findUnique } } as unknown as PrismaService;
+    return { service: new InvitesService(prisma, fakeJwtService), findUnique };
+  }
+
+  it('확정된 모임이면 iCalendar 를 돌려준다(마감·참여 만료와 무관)', async () => {
+    const { service, findUnique } = makeService(confirmed);
+
+    const ics = await service.getInviteCalendar('invite-1');
+
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('SUMMARY:송년회');
+    expect(ics).toContain('DTSTART:20261220T100000Z');
+    // 공개 링크 — ics 에 필요한 필드만 조회한다.
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { inviteToken: 'invite-1' },
+      select: {
+        id: true,
+        status: true,
+        title: true,
+        description: true,
+        confirmedStartAt: true,
+        confirmedEndAt: true,
+      },
+    });
+  });
+
+  it('아직 확정 전이면 409(MEETING_NOT_CONFIRMED)', async () => {
+    const { service } = makeService({
+      ...confirmed,
+      status: 'CLOSED',
+      confirmedStartAt: null,
+      confirmedEndAt: null,
+    });
+
+    await expect(service.getInviteCalendar('invite-1')).rejects.toMatchObject({
+      code: 'MEETING_NOT_CONFIRMED',
+    });
+  });
+
+  it('없는 초대 토큰이면 404', async () => {
+    const { service } = makeService(null);
+
+    await expect(service.getInviteCalendar('nope')).rejects.toMatchObject({
+      code: 'INVITE_TOKEN_INVALID',
     });
   });
 });

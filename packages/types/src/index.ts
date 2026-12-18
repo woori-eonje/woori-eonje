@@ -272,6 +272,8 @@ export interface InvitePublic {
   confirmedEndAt: string | null;
   /** 모임장 계정 닉네임 */
   organizerName: string;
+  /** 참여 등록한 인원(응답 제출 여부 무관) — 'N명 중 M명 응답'의 N */
+  participantCount: number;
   /** 가능 시간을 1개 이상 제출한 참여자 수(모임장 대시보드 respondedCount 와 같은 기준) */
   respondedCount: number;
 }
