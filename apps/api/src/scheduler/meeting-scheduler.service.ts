@@ -32,8 +32,9 @@ export class MeetingSchedulerService {
 
   // 마감이 지난 COLLECTING 모임을 READY_TO_CONFIRM 으로 전환하고 전환 건수를 반환.
   // now 를 주입 가능하게 분리해 테스트·수동 트리거가 쉽도록 한다.
-  // 각 모임을 조건부 updateMany(status=COLLECTING) 로 전환해 동시 confirm 과의
-  // 경합에서 안전하며, count===1 일 때만 state log 를 남겨 멱등성을 보장한다.
+  // 각 모임을 조건부 updateMany(status=COLLECTING, 마감<=now) 로 전환해 동시 confirm 및
+  // 조회 직후의 마감 연장(PATCH /info, #30)과의 경합에서 안전하며, count===1 일 때만
+  // state log 를 남겨 멱등성을 보장한다.
   async transitionExpiredMeetings(now: Date = new Date()): Promise<number> {
     const expired = await this.prisma.meeting.findMany({
       where: {
@@ -48,11 +49,15 @@ export class MeetingSchedulerService {
       try {
         const did = await this.prisma.$transaction(async (tx) => {
           const { count } = await tx.meeting.updateMany({
-            where: { id, status: MeetingStatus.COLLECTING },
+            where: {
+              id,
+              status: MeetingStatus.COLLECTING,
+              responseDeadline: { lte: now },
+            },
             data: { status: MeetingStatus.READY_TO_CONFIRM },
           });
           if (count === 0) {
-            // 그 사이 다른 경로(수동 확정 등)로 상태가 바뀜 — 건너뛴다.
+            // 그 사이 다른 경로(수동 확정·마감 연장 등)로 상태나 마감이 바뀜 — 건너뛴다.
             return false;
           }
           await tx.meetingStateLog.create({

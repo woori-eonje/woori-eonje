@@ -155,7 +155,7 @@ paths:
       tags: [Auth]
       operationId: forgotPassword
       summary: 비밀번호 재설정 메일 요청
-      description: 계정 존재 여부와 무관하게 항상 동일한 200 응답을 반환한다. IP 단위 5회/분 제한.
+      description: 계정 존재 여부와 무관하게 항상 동일한 200 응답을 반환한다. IP 단위 5회/분 제한(초과 시 429 TOO_MANY_REQUESTS).
       security: []
       requestBody:
         required: true
@@ -174,6 +174,8 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/Empty' }
         '400':
+          $ref: '#/components/responses/Error'
+        '429':
           $ref: '#/components/responses/Error'
 
   /api/auth/password/reset:
@@ -329,6 +331,46 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+
+  /api/meetings/{meetingId}/info:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    patch:
+      tags: [Meetings]
+      operationId: updateMeetingInfo
+      summary: 모임 기본 정보 수정 (모임장 — 제목·설명·응답 마감)
+      description: |
+        슬롯과 무관한 필드만 수정하므로 응답자가 있어도 허용된다. 보낸 필드만 바뀌며 최소 1개가 필요하다.
+        수집 중(COLLECTING)이고 응답 마감 전인 모임만 가능하며, 아니면 409 MEETING_NOT_EDITABLE
+        (마감이 지난 모임을 다시 여는 재오픈은 불가).
+        responseDeadline 은 현재 < 마감 < 첫 후보 시작이어야 하고(위반 시 400), 바꾸면 초대 링크 만료도 같이 갱신된다.
+        기간·시간대·소요 시간 변경은 PATCH /api/meetings/{meetingId}(응답자 0명일 때만)를 쓴다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeetingInfoRequest' }
+      responses:
+        '200':
+          description: 수정 성공
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MeetingDetail' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
 
   /api/meetings/{meetingId}/participants:
@@ -633,6 +675,9 @@ paths:
         participantEditToken 을 반환한다. PIN 을 설정한 적 없는 레거시 참여자는
         이 API 로 접근할 수 없다(기존 edit token 방식만 가능).
         브루트포스 방어: 초대+닉네임 단위 5회 실패 시 10분 잠금 + IP 단위 5회/분 제한.
+        - PIN 잠금: 429 PARTICIPANT_PIN_LOCKED + error.retryAt(잠금 해제 시각). 잠기는 5번째 실패부터 반환.
+        - IP 제한: 429 PARTICIPANT_LOGIN_RATE_LIMITED + error.retryAt(차단 해제 시각).
+        - 남은 시도 횟수는 노출하지 않는다.
       security: []
       requestBody:
         required: true
@@ -872,6 +917,10 @@ components:
       properties:
         code: { $ref: '#/components/schemas/ErrorCode' }
         message: { type: string }
+        retryAt:
+          type: string
+          format: date-time
+          description: 다시 시도할 수 있는 시각. 일부 일시 제한(429) 응답(PIN 잠금·PIN 재접속 IP 제한)에만 포함된다.
     Empty:
       type: object
       additionalProperties: false
@@ -912,6 +961,7 @@ components:
         - PARTICIPANT_NICKNAME_TAKEN
         - INVALID_PARTICIPANT_CREDENTIALS
         - PARTICIPANT_LOGIN_RATE_LIMITED
+        - PARTICIPANT_PIN_LOCKED
         - FORBIDDEN_MEETING_OWNER_ONLY
         - RECOMMENDATION_NOT_READY
         - RECOMMENDATION_ALREADY_STARTED
@@ -922,6 +972,8 @@ components:
         - UNAUTHENTICATED
         - PASSWORD_RESET_TOKEN_INVALID
         - VALIDATION_ERROR
+        - NOT_FOUND
+        - TOO_MANY_REQUESTS
         - INTERNAL_ERROR
 
     # ── Auth ──
@@ -967,6 +1019,16 @@ components:
         password: { type: string, description: '현재 비밀번호 재확인' }
 
     # ── Meetings ──
+    UpdateMeetingInfoRequest:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: [string, 'null'], maxLength: 500 }
+        responseDeadline: { type: string, format: date-time }
+      example:
+        responseDeadline: '2026-05-31T12:00:00+09:00'
+
     CreateMeetingRequest:
       type: object
       required: [title, category, startDate, endDate, availableStartTime, availableEndTime, durationHours, responseDeadline]

@@ -67,6 +67,7 @@ export const ErrorCode = {
   PARTICIPANT_NICKNAME_TAKEN: 'PARTICIPANT_NICKNAME_TAKEN',
   INVALID_PARTICIPANT_CREDENTIALS: 'INVALID_PARTICIPANT_CREDENTIALS',
   PARTICIPANT_LOGIN_RATE_LIMITED: 'PARTICIPANT_LOGIN_RATE_LIMITED',
+  PARTICIPANT_PIN_LOCKED: 'PARTICIPANT_PIN_LOCKED',
   FORBIDDEN_MEETING_OWNER_ONLY: 'FORBIDDEN_MEETING_OWNER_ONLY',
   RECOMMENDATION_NOT_READY: 'RECOMMENDATION_NOT_READY',
   RECOMMENDATION_ALREADY_STARTED: 'RECOMMENDATION_ALREADY_STARTED',
@@ -77,8 +78,10 @@ export const ErrorCode = {
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   UNAUTHENTICATED: 'UNAUTHENTICATED',
   PASSWORD_RESET_TOKEN_INVALID: 'PASSWORD_RESET_TOKEN_INVALID',
-  // ── 공통(입력 검증 실패 / 미분류 서버 오류) ──
+  // ── 공통(입력 검증 실패 / 없는 경로 / 요청 과다 / 미분류 서버 오류) ──
   VALIDATION_ERROR: 'VALIDATION_ERROR',
+  NOT_FOUND: 'NOT_FOUND',
+  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -87,6 +90,8 @@ export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 export interface ApiError {
   code: ErrorCode;
   message: string;
+  /** 다시 시도할 수 있는 시각(ISO 8601). 일부 일시 제한(429) 응답(PIN 잠금·PIN 재접속 IP 제한)에만 포함된다. */
+  retryAt?: string;
 }
 
 export interface ApiSuccess<T> {
@@ -180,6 +185,17 @@ export interface CreateMeetingRequest {
 // 모임 수정(PATCH /api/meetings/{meetingId}) — 생성과 동일 필드 전체 교체.
 // 응답자가 0명일 때만 허용되며, 날짜/시간/소요 변경 시 슬롯이 재생성된다.
 export type UpdateMeetingRequest = CreateMeetingRequest;
+
+// 모임 기본 정보 수정(PATCH /api/meetings/{meetingId}/info) — 슬롯과 무관한 필드만.
+// 응답이 있어도 수집 중(COLLECTING)이고 마감 전이면 허용. 보낸 필드만 바뀐다(최소 1개).
+export interface UpdateMeetingInfoRequest {
+  /** 1~100자 */
+  title?: string;
+  /** ~500자, null 이면 비움 */
+  description?: string | null;
+  /** ISO 8601 date-time(타임존 오프셋 포함). 현재 < 마감 < 첫 후보 시작 */
+  responseDeadline?: string;
+}
 
 export interface MeetingCreated {
   meetingId: number;

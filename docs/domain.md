@@ -18,12 +18,13 @@
 - `invite_token`: 모임 **접근**용. UUID/랜덤. 기본 만료 = 응답 마감일. 재발급 시 기존 토큰 비활성화.
 - `participant_edit_token`: 비회원 참여자의 **내 응답 수정**용. 클라이언트(localStorage)에 저장.
 - 식별은 기본적으로 닉네임이 아니라 `participant_id + edit_token` 기준. **동일 닉네임 허용**, 닉네임으로 덮어쓰지 않음. edit token 없으면 새 참여자로 등록.
-- **예외(참여 PIN 재접속, ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다.
+- **예외(참여 PIN 재접속, ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
 
 ### 모임 상태머신
 `DRAFT → COLLECTING → READY_TO_CONFIRM → CONFIRMED → CLOSED` (`MeetingStatus` in `@whenwe/types`)
 - 상태별로 가능한 액션을 **서버에서 강제 제한**한다 (예: READY_TO_CONFIRM 이후 참여자 응답 수정 불가).
 - `response_deadline` 범위: **현재 < 마감 < 첫 후보 시작**(첫 후보 = (`dates` 중 가장 이른 날짜, 없으면 시작일)의 가능 시작 시각, KST). 생성·수정 모두 서버에서 검증(#49).
+- 모임 수정: 기간·시간대·소요 시간은 응답자 0명일 때만(슬롯 재생성). 제목·설명·응답 마감은 응답이 있어도 COLLECTING·마감 전이면 `PATCH /api/meetings/{id}/info`로 수정 가능, 재오픈 불가(ADR `0002`, #30).
 - `response_deadline` 경과 시 **스케줄러가 COLLECTING → READY_TO_CONFIRM 자동 전환**. **자동 확정은 하지 않음**(모임장이 수동 확정).
 - 시작 시각이 이미 지난 추천은 확정 불가 → 409 `RECOMMENDATION_ALREADY_STARTED`(#50).
 - 응답이 0건이면 추천은 빈 배열, 확정은 409 `NO_RESPONSES`(#29, Discussion #35).
