@@ -270,6 +270,10 @@ export interface InvitePublic {
   confirmedStartAt: string | null;
   /** ISO 8601 date-time — CONFIRMED 일 때만, 아니면 null */
   confirmedEndAt: string | null;
+  /** 모임장 계정 닉네임 */
+  organizerName: string;
+  /** 가능 시간을 1개 이상 제출한 참여자 수(모임장 대시보드 respondedCount 와 같은 기준) */
+  respondedCount: number;
 }
 
 // ── API DTO: 비회원 참여자 등록 (POST /api/invites/{inviteToken}/participants)
