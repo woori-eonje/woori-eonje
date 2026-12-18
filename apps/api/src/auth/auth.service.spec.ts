@@ -603,3 +603,97 @@ describe('AuthService.withdraw', () => {
     });
   });
 });
+
+// updateMe 전용 가짜 Prisma — user.update 하나만 필요. 없는 사용자는 P2025 로 흉내 낸다.
+function makeUpdateMeFakePrisma(users: FakeUser[]) {
+  const update = jest.fn(
+    ({
+      where,
+      data,
+    }: {
+      where: { id: number };
+      data: { nickname: string };
+      select: Record<string, boolean>;
+    }) => {
+      const u = users.find((x) => x.id === where.id);
+      if (!u) {
+        return Promise.reject(
+          Object.assign(new Error('not found'), { code: 'P2025' }),
+        );
+      }
+      u.nickname = data.nickname;
+      return Promise.resolve({
+        id: u.id,
+        email: u.email,
+        nickname: u.nickname,
+      });
+    },
+  );
+  return { prisma: { user: { update } } as unknown as PrismaService, update };
+}
+
+describe('AuthService.updateMe — 닉네임 변경(#31)', () => {
+  const user = (): FakeUser => ({
+    id: 1,
+    email: 'a@example.com',
+    password: 'x',
+    nickname: '옛닉',
+    passwordChangedAt: null,
+  });
+
+  it('닉네임을 앞뒤 공백 없이 바꾸고 바뀐 사용자 정보를 돌려준다', async () => {
+    const users = [user()];
+    const { prisma } = makeUpdateMeFakePrisma(users);
+    const service = new AuthService(prisma, {} as never, {} as MailService);
+
+    await expect(service.updateMe(1, { nickname: '  새닉 ' })).resolves.toEqual(
+      {
+        id: 1,
+        email: 'a@example.com',
+        nickname: '새닉',
+      },
+    );
+    expect(users[0].nickname).toBe('새닉');
+  });
+
+  it.each([[''], ['   '], ['가'.repeat(31)], [undefined], [123]])(
+    '닉네임이 %p 이면 400 이고 바꾸지 않는다',
+    async (nickname) => {
+      const users = [user()];
+      const { prisma, update } = makeUpdateMeFakePrisma(users);
+      const service = new AuthService(prisma, {} as never, {} as MailService);
+
+      await expect(service.updateMe(1, { nickname } as never)).rejects.toThrow(
+        '닉네임은 1~30자여야 합니다.',
+      );
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('가드 통과 후 사용자가 삭제됐으면 401(UNAUTHENTICATED)', async () => {
+    const { prisma } = makeUpdateMeFakePrisma([]);
+    const service = new AuthService(prisma, {} as never, {} as MailService);
+
+    await expect(
+      service.updateMe(1, { nickname: '새닉' }),
+    ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+});
+
+describe('AuthService.signup — 닉네임 검증', () => {
+  it('닉네임이 문자열이 아니면 DB 접근 없이 400(가입도 공용 parseNickname 을 쓴다)', async () => {
+    const service = new AuthService(
+      {} as unknown as PrismaService,
+      {} as never,
+      {} as MailService,
+    );
+
+    await expect(
+      service.signup({
+        email: 'a@b.co',
+        password: '12345678',
+        nickname: 123,
+      } as never),
+    ).rejects.toThrow('닉네임은 1~30자여야 합니다.');
+  });
+});

@@ -132,6 +132,12 @@ export interface AuthUser {
   nickname: string;
 }
 
+/** 내 정보 수정(PATCH /api/auth/me) — 지금은 닉네임만(#31, Discussion #37 B안). */
+export interface UpdateMeRequest {
+  /** 1~30자(앞뒤 공백 제거). 이미 참여한 모임의 참여자 이름은 바뀌지 않는다. */
+  nickname: string;
+}
+
 export interface LoginResult {
   /** JWT (Authorization: Bearer <accessToken>) */
   accessToken: string;
