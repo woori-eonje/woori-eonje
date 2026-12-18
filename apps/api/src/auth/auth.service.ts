@@ -13,6 +13,7 @@ import {
   type LoginRequest,
   type LoginResult,
   type SignupRequest,
+  type UpdateMeRequest,
 } from '@whenwe/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { DomainException } from '../common/domain-exception';
@@ -31,6 +32,15 @@ const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000; // 60초
 // 존재하지 않는 이메일 처리 시간을 실제 발송(네트워크 호출 포함)과 비슷하게
 // 맞춰, 응답 시간 차이로 계정 존재 여부가 드러나지 않게 한다.
 const NONEXISTENT_EMAIL_DELAY_MS = 300;
+
+// 닉네임: 앞뒤 공백 제거 후 1~30자. 가입과 내 정보 수정이 같은 규칙을 쓴다.
+function parseNickname(raw: unknown): string {
+  const nickname = typeof raw === 'string' ? raw.trim() : '';
+  if (nickname.length < 1 || nickname.length > 30) {
+    throw new BadRequestException('닉네임은 1~30자여야 합니다.');
+  }
+  return nickname;
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,7 +65,6 @@ export class AuthService {
   async signup(body: SignupRequest): Promise<AuthUser> {
     const email = body?.email?.trim().toLowerCase();
     const password = body?.password;
-    const nickname = body?.nickname?.trim();
 
     if (!email || !EMAIL_REGEX.test(email)) {
       throw new BadRequestException('이메일 형식이 올바르지 않습니다.');
@@ -67,9 +76,7 @@ export class AuthService {
     ) {
       throw new BadRequestException('비밀번호는 8~72자여야 합니다.');
     }
-    if (!nickname || nickname.length < 1 || nickname.length > 30) {
-      throw new BadRequestException('닉네임은 1~30자여야 합니다.');
-    }
+    const nickname = parseNickname(body?.nickname);
 
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -116,6 +123,29 @@ export class AuthService {
       accessToken,
       user: { id: user.id, email: user.email, nickname: user.nickname },
     };
+  }
+
+  // PATCH /api/auth/me — 계정 닉네임 변경(#31). 참여자 이름(participants.guest_name)은
+  // 모임마다 참여 시 입력한 값이라 그대로 두므로, 이미 참여한 모임의 표시 이름은 바뀌지 않는다.
+  async updateMe(userId: number, body: UpdateMeRequest): Promise<AuthUser> {
+    const nickname = parseNickname(body?.nickname);
+    try {
+      return await this.prisma.user.update({
+        where: { id: userId },
+        data: { nickname },
+        select: { id: true, email: true, nickname: true },
+      });
+    } catch (e) {
+      // 가드를 통과한 토큰의 사용자가 그 사이 탈퇴한 경우(P2025) — getMe 와 같은 401.
+      if (this.isRecordNotFound(e)) {
+        throw new DomainException(
+          ErrorCode.UNAUTHENTICATED,
+          HttpStatus.UNAUTHORIZED,
+          '인증이 필요합니다.',
+        );
+      }
+      throw e;
+    }
   }
 
   async getMe(userId: number): Promise<AuthUser> {
@@ -309,6 +339,16 @@ export class AuthService {
       ErrorCode.PASSWORD_RESET_TOKEN_INVALID,
       HttpStatus.BAD_REQUEST,
       '유효하지 않거나 만료된 링크입니다.',
+    );
+  }
+
+  // Prisma update 대상 없음(P2025) 판별 — isUniqueViolation 과 같은 duck-typing.
+  private isRecordNotFound(e: unknown): boolean {
+    return (
+      typeof e === 'object' &&
+      e !== null &&
+      'code' in e &&
+      (e as { code?: unknown }).code === 'P2025'
     );
   }
 

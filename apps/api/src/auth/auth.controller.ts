@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -16,6 +17,7 @@ import type {
   LoginResult,
   ResetPasswordRequest,
   SignupRequest,
+  UpdateMeRequest,
   WithdrawRequest,
 } from '@whenwe/types';
 import { AuthService } from './auth.service';
@@ -44,6 +46,16 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   getMe(@Req() req: AuthenticatedRequest): Promise<AuthUser> {
     return this.authService.getMe(req.user.id);
+  }
+
+  // PATCH /api/auth/me — 내 정보 수정(지금은 닉네임만, JWT 필요). #31
+  @Patch('me')
+  @UseGuards(JwtAuthGuard)
+  updateMe(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: UpdateMeRequest,
+  ): Promise<AuthUser> {
+    return this.authService.updateMe(req.user.id, body);
   }
 
   // POST /api/auth/logout — 로그아웃 (JWT 필요). 무상태 JWT 이므로 서버는 빈 응답만.

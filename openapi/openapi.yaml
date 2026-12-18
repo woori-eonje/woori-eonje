@@ -122,6 +122,34 @@ paths:
                       data: { $ref: '#/components/schemas/AuthUser' }
         '401':
           $ref: '#/components/responses/Error'
+    patch:
+      tags: [Auth]
+      operationId: updateMe
+      summary: 내 정보 수정 (닉네임)
+      description: |
+        계정 닉네임을 바꾼다(앞뒤 공백 제거 후 1~30자, 위반 시 400). 이미 참여한 모임의
+        참여자 이름은 참여할 때 입력한 값이라 바뀌지 않는다. 비밀번호 변경은 제공하지 않으며
+        비밀번호 찾기(재설정 메일) 흐름을 쓴다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeRequest' }
+      responses:
+        '200':
+          description: 수정된 사용자 정보
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AuthUser' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
     delete:
       tags: [Auth]
       operationId: withdraw
@@ -990,6 +1018,11 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+    UpdateMeRequest:
+      type: object
+      required: [nickname]
+      properties:
+        nickname: { type: string, minLength: 1, maxLength: 30 }
     AuthUser:
       type: object
       properties:
