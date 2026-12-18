@@ -14,6 +14,7 @@ interface FakeParticipantRow {
 interface FakeMeetingRow {
   id: number;
   status: string;
+  responseDeadline: Date;
 }
 
 function makeAvailabilityFakePrisma(
@@ -42,7 +43,11 @@ function makeAvailabilityFakePrisma(
 const fakeJwtService = {} as unknown as JwtService; // Authorization 헤더 없는 테스트만 다루므로 호출되지 않음
 
 describe('AvailabilityService.submitAvailability — 빈 응답 제출 차단', () => {
-  const meeting: FakeMeetingRow = { id: 1, status: 'COLLECTING' };
+  const meeting: FakeMeetingRow = {
+    id: 1,
+    status: 'COLLECTING',
+    responseDeadline: new Date(Date.now() + 60 * 60 * 1000),
+  };
   const participant: FakeParticipantRow = {
     id: 10,
     meetingId: 1,
@@ -101,5 +106,41 @@ describe('AvailabilityService.submitAvailability — 빈 응답 제출 차단', 
 
     expect(spies.deleteMany).not.toHaveBeenCalled();
     expect(spies.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('AvailabilityService.submitAvailability — 마감 후 수정 권한 만료(#33)', () => {
+  const participant: FakeParticipantRow = {
+    id: 10,
+    meetingId: 1,
+    guestName: '민수',
+    editToken: 'edit-token-abc',
+  };
+
+  it('스케줄러가 아직 READY_TO_CONFIRM 으로 바꾸기 전이라도 마감 시각이 지났으면 409(RESPONSE_DEADLINE_PASSED)', async () => {
+    const meeting: FakeMeetingRow = {
+      id: 1,
+      status: 'COLLECTING',
+      responseDeadline: new Date(Date.now() - 1000),
+    };
+    const spies = {
+      transaction: jest.fn(),
+      deleteMany: jest.fn(),
+      upsert: jest.fn(),
+    };
+    const prisma = makeAvailabilityFakePrisma(meeting, participant, spies);
+    const service = new AvailabilityService(
+      prisma,
+      { recompute: jest.fn() } as unknown as RecommendationsService,
+      fakeJwtService,
+    );
+
+    await expect(
+      service.submitAvailability(1, 'edit-token-abc', undefined, {
+        participantId: 10,
+        items: [{ slotId: 1, status: 'AVAILABLE' }],
+      }),
+    ).rejects.toMatchObject({ code: 'RESPONSE_DEADLINE_PASSED' });
+    expect(spies.transaction).not.toHaveBeenCalled();
   });
 });

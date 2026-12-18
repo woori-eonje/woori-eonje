@@ -122,6 +122,34 @@ paths:
                       data: { $ref: '#/components/schemas/AuthUser' }
         '401':
           $ref: '#/components/responses/Error'
+    patch:
+      tags: [Auth]
+      operationId: updateMe
+      summary: 내 정보 수정 (닉네임)
+      description: |
+        계정 닉네임을 바꾼다(앞뒤 공백 제거 후 1~30자, 위반 시 400). 이미 참여한 모임의
+        참여자 이름은 참여할 때 입력한 값이라 바뀌지 않는다. 비밀번호 변경은 제공하지 않으며
+        비밀번호 찾기(재설정 메일) 흐름을 쓴다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeRequest' }
+      responses:
+        '200':
+          description: 수정된 사용자 정보
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AuthUser' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
     delete:
       tags: [Auth]
       operationId: withdraw
@@ -596,6 +624,9 @@ paths:
       tags: [Invites]
       operationId: getInvite
       summary: 초대 링크로 모임 공개 정보 조회
+      description: |
+        응답 마감(초대 만료) 후에도 조회할 수 있다 — 만료는 참여 등록·PIN 재접속에만 적용되고,
+        상태·확정 일정·인원은 링크로 계속 확인할 수 있다.
       security: []
       responses:
         '200':
@@ -610,7 +641,29 @@ paths:
                       data: { $ref: '#/components/schemas/InvitePublic' }
         '404':
           $ref: '#/components/responses/Error'
-        '410':
+
+  /api/invites/{inviteToken}/calendar.ics:
+    parameters:
+      - $ref: '#/components/parameters/InviteToken'
+    get:
+      tags: [Calendar]
+      operationId: getInviteCalendar
+      summary: 초대 링크로 확정 일정 .ics 다운로드 (비회원용)
+      description: |
+        확정된 모임의 iCalendar 파일을 반환한다(봉투로 감싸지 않는 텍스트 응답, 모임장용과 같은 내용).
+        응답 마감·초대 만료와 무관하게 받을 수 있다. 미확정이면 409 MEETING_NOT_CONFIRMED.
+      security: []
+      responses:
+        '200':
+          description: iCalendar 파일
+          content:
+            text/calendar:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
 
   /api/invites/{inviteToken}/participants:
@@ -674,8 +727,9 @@ paths:
         닉네임(정규화 기준)과 참여 PIN으로 기존 비회원 참여자를 재식별해
         participantEditToken 을 반환한다. PIN 을 설정한 적 없는 레거시 참여자는
         이 API 로 접근할 수 없다(기존 edit token 방식만 가능).
-        브루트포스 방어: 초대+닉네임 단위 5회 실패 시 10분 잠금 + IP 단위 5회/분 제한.
-        - PIN 잠금: 429 PARTICIPANT_PIN_LOCKED + error.retryAt(잠금 해제 시각). 잠기는 5번째 실패부터 반환.
+        브루트포스 방어: 초대+닉네임 단위 5회 실패 시 10분 잠금 + IP 단위 20회/분 제한.
+        - PIN 잠금: 429 PARTICIPANT_PIN_LOCKED + error.retryAt(잠금 해제 시각). 잠기는 5번째 실패부터 반환
+          (5번째 시도가 처리 중일 때 동시에 들어온 요청도 PIN 비교 없이 이 응답을 받는다).
         - IP 제한: 429 PARTICIPANT_LOGIN_RATE_LIMITED + error.retryAt(차단 해제 시각).
         - 남은 시도 횟수는 노출하지 않는다.
       security: []
@@ -990,6 +1044,11 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+    UpdateMeRequest:
+      type: object
+      required: [nickname]
+      properties:
+        nickname: { type: string, minLength: 1, maxLength: 30 }
     AuthUser:
       type: object
       properties:
@@ -1113,6 +1172,9 @@ components:
         responseDeadline: { type: string, format: date-time }
         confirmedStartAt: { type: [string, 'null'], format: date-time }   # CONFIRMED 일 때만 채워짐
         confirmedEndAt: { type: [string, 'null'], format: date-time }
+        organizerName: { type: string, description: 모임장 계정 닉네임 }
+        participantCount: { type: integer, description: 참여 등록한 인원(응답 제출 여부 무관) }
+        respondedCount: { type: integer, description: 가능 시간을 1개 이상 제출한 참여자 수 }
     ParticipantRegistered:
       type: object
       properties:

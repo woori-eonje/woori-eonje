@@ -16,6 +16,8 @@
 
 ### 비회원 참여 & 토큰 (두 토큰을 혼동하지 말 것)
 - `invite_token`: 모임 **접근**용. UUID/랜덤. 기본 만료 = 응답 마감일. 재발급 시 기존 토큰 비활성화.
+  - 만료는 **참여 마감**(등록·PIN 재접속)에만 적용한다. 결과 조회(`GET /api/invites/{token}` — 상태·확정 일정·인원)와 확정 일정 `.ics`(`GET /api/invites/{token}/calendar.ics`)는 마감 후에도 기간 제한 없이 링크로 볼 수 있다. 다른 참여자의 이름·개별 응답·추천 순위는 공개하지 않는다(ADR `0004`, #33).
+  - 응답 제출·수정은 `COLLECTING` 이고 마감 시각 전일 때만 가능하다(스케줄러 반영 전 틈 없이, #33).
 - `participant_edit_token`: 비회원 참여자의 **내 응답 수정**용. 클라이언트(localStorage)에 저장.
 - 식별은 기본적으로 닉네임이 아니라 `participant_id + edit_token` 기준. **동일 닉네임 허용**, 닉네임으로 덮어쓰지 않음. edit token 없으면 새 참여자로 등록.
 - **예외(참여 PIN 재접속, ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
@@ -51,4 +53,5 @@
 ## MVP 범위 경계
 
 - **포함**: 인증, 모임 생성, 비회원 참여, 가능시간 제출, 추천 계산, 일정 확정, `.ics` 내보내기, 상태 전환 스케줄러.
+  - 계정 정보 변경은 **닉네임만**(`PATCH /api/auth/me`). 비밀번호 변경은 재설정 메일 흐름으로 대체(Discussion #37, #31). 계정 닉네임을 바꿔도 이미 참여한 모임의 참여자 이름(`participants.guest_name`)은 그대로다.
 - **제외(2차)**: 정기 모임, 장소 투표, 정산/채팅/댓글, 카카오 알림톡, PWA 푸시, Google Calendar OAuth, 지도 API, 복잡한 반복 일정. — 이 기능들을 MVP에 끌어들이지 않는다.

@@ -132,6 +132,12 @@ export interface AuthUser {
   nickname: string;
 }
 
+/** 내 정보 수정(PATCH /api/auth/me) — 지금은 닉네임만(#31, Discussion #37 B안). */
+export interface UpdateMeRequest {
+  /** 1~30자(앞뒤 공백 제거). 이미 참여한 모임의 참여자 이름은 바뀌지 않는다. */
+  nickname: string;
+}
+
 export interface LoginResult {
   /** JWT (Authorization: Bearer <accessToken>) */
   accessToken: string;
@@ -264,6 +270,12 @@ export interface InvitePublic {
   confirmedStartAt: string | null;
   /** ISO 8601 date-time — CONFIRMED 일 때만, 아니면 null */
   confirmedEndAt: string | null;
+  /** 모임장 계정 닉네임 */
+  organizerName: string;
+  /** 참여 등록한 인원(응답 제출 여부 무관) — 'N명 중 M명 응답'의 N */
+  participantCount: number;
+  /** 가능 시간을 1개 이상 제출한 참여자 수(모임장 대시보드 respondedCount 와 같은 기준) */
+  respondedCount: number;
 }
 
 // ── API DTO: 비회원 참여자 등록 (POST /api/invites/{inviteToken}/participants)
