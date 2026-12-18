@@ -33,6 +33,7 @@ export class InvitesService {
   async getInvite(inviteToken: string): Promise<InvitePublic> {
     const meeting = await this.prisma.meeting.findUnique({
       where: { inviteToken },
+      include: { owner: { select: { nickname: true } } },
     });
 
     if (!meeting) {
@@ -54,6 +55,12 @@ export class InvitesService {
       );
     }
 
+    // 응답 인원: 가능 시간을 1개라도 제출한 참여자 수(대시보드 respondedCount 와 같은 기준).
+    // 인증 없는 공개 링크라 조회가 잦으므로 응답 행을 가져오지 않고 COUNT 한 번으로 센다.
+    const respondedCount = await this.prisma.participant.count({
+      where: { meetingId: meeting.id, availabilities: { some: {} } },
+    });
+
     return {
       meetingId: meeting.id,
       title: meeting.title,
@@ -72,6 +79,8 @@ export class InvitesService {
       confirmedEndAt: meeting.confirmedEndAt
         ? meeting.confirmedEndAt.toISOString()
         : null,
+      organizerName: meeting.owner.nickname,
+      respondedCount,
     };
   }
 

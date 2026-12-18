@@ -407,3 +407,62 @@ describe('InvitesService.participantSession', () => {
     ).rejects.toMatchObject({ code: 'INVITE_TOKEN_INVALID' });
   });
 });
+
+describe('InvitesService.getInvite — 모임장 이름·응답 인원(#24)', () => {
+  const baseMeeting = {
+    id: 1,
+    inviteToken: 'invite-1',
+    inviteTokenExpiresAt: null,
+    title: '송년회',
+    description: null,
+    category: 'FRIEND',
+    status: 'COLLECTING',
+    startDate: new Date('2026-12-20T00:00:00Z'),
+    endDate: new Date('2026-12-22T00:00:00Z'),
+    durationHours: 2,
+    availableStartTime: '18:00',
+    availableEndTime: '22:00',
+    responseDeadline: new Date('2026-12-19T14:59:00Z'),
+    confirmedStartAt: null,
+    confirmedEndAt: null,
+    owner: { nickname: '지원' },
+  };
+
+  function makeGetInviteFakePrisma(respondedCount: number) {
+    const findUnique = jest.fn().mockResolvedValue(baseMeeting);
+    const count = jest.fn().mockResolvedValue(respondedCount);
+    const prisma = {
+      meeting: { findUnique },
+      participant: { count },
+    };
+    return { prisma: prisma as unknown as PrismaService, findUnique, count };
+  }
+
+  it('모임장 닉네임과 응답 제출 인원을 함께 돌려준다', async () => {
+    const { prisma, findUnique, count } = makeGetInviteFakePrisma(3);
+    const service = new InvitesService(prisma, fakeJwtService);
+
+    const invite = await service.getInvite('invite-1');
+
+    expect(invite.organizerName).toBe('지원');
+    expect(invite.respondedCount).toBe(3);
+    // 공개 링크 — 모임장 정보는 닉네임만 가져온다(이메일 등이 새지 않게 고정).
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { inviteToken: 'invite-1' },
+      include: { owner: { select: { nickname: true } } },
+    });
+    // 가능 시간을 1개라도 제출한 참여자만 센다.
+    expect(count).toHaveBeenCalledWith({
+      where: { meetingId: 1, availabilities: { some: {} } },
+    });
+  });
+
+  it('아직 아무도 응답하지 않았으면 0', async () => {
+    const { prisma } = makeGetInviteFakePrisma(0);
+    const service = new InvitesService(prisma, fakeJwtService);
+
+    await expect(service.getInvite('invite-1')).resolves.toMatchObject({
+      respondedCount: 0,
+    });
+  });
+});
