@@ -1,6 +1,7 @@
 // 모임 API — POST|GET /api/meetings, GET|POST /api/meetings/{id}
 import type {
   MeetingCreated,
+  InvitePublic,
   MeetingSummary,
   MeetingDetail,
   CreateMeetingRequest,
@@ -21,6 +22,10 @@ export function createMeeting(body: CreateMeetingRequest): Promise<MeetingCreate
 
 export function listMeetings(): Promise<MeetingSummary[]> {
   return authGet<MeetingSummary[]>("/api/meetings");
+}
+
+export function getParticipantView(meetingId: number) {
+  return authGet<InvitePublic>(`/api/meetings/${meetingId}/participant-view`);
 }
 
 export function getMeeting(meetingId: number): Promise<MeetingDetail> {

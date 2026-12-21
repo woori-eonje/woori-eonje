@@ -45,6 +45,14 @@ function timeLabel(value: string) {
   return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${minutes}`;
 }
 
+export function confirmedLabel({ confirmedStartAt: start, confirmedEndAt: end }: Pick<InvitePublic, "confirmedStartAt" | "confirmedEndAt">) {
+  if (!start || !end || !(Date.parse(start) < Date.parse(end))) return null;
+  const day = (value: string) => formatInTimeZone(value, TZ, "yyyy-MM-dd");
+  const from = formatInTimeZone(start, TZ, "M월 d일 (EEE) HH:mm", { locale: ko });
+  const to = formatInTimeZone(end, TZ, day(start) === day(end) ? "HH:mm" : "M월 d일 (EEE) HH:mm", { locale: ko });
+  return `${from} – ${to}`;
+}
+
 export function toInviteVM(dto: InvitePublic): InviteVM {
   return {
     meetingId: dto.meetingId,

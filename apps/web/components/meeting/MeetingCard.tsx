@@ -5,20 +5,15 @@ import { StatusPill } from "@/components/primitives";
 import { Calendar, Users, ChevronRight } from "@/components/icons";
 import type { Meeting } from "@/types/meeting";
 
-interface MeetingCardProps {
-  meeting: Meeting;
-  /** false 면 비대화형(클릭 이동 없음) — 참여한 모임은 아직 참여자 전용 상세 화면이 없어 정보용으로만 표시 */
-  interactive?: boolean;
-}
-
 function resolveHref(meeting: Meeting): string {
+  if (meeting.role === "PARTICIPANT") return `/meetings/${meeting.id}/participant`;
   if (meeting.status === "CONFIRMED") return `/meetings/${meeting.id}/confirmed`;
   return meeting.status === "READY_TO_CONFIRM"
     ? `/meetings/${meeting.id}/dashboard?tab=recommendations`
     : `/meetings/${meeting.id}/dashboard`;
 }
 
-export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
+export function MeetingCard({ meeting }: { meeting: Meeting }) {
   const content = (
     <div
       style={{
@@ -26,7 +21,7 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
         border: "1px solid var(--color-line)",
         borderRadius: 20, padding: 20,
         display: "flex", flexDirection: "column", gap: 12,
-        cursor: interactive ? "pointer" : "default",
+        cursor: "pointer",
         transition: "box-shadow 160ms",
       }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
@@ -51,7 +46,12 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
         <div className="divider" />
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ display: "flex", gap: 16 }}>
+          {meeting.confirmedLabel ? (
+            <div>
+              <div className="t-cap">확정 시간</div>
+              <strong style={{ color: "var(--color-primary)", fontSize: 14 }}>{meeting.confirmedLabel}</strong>
+            </div>
+          ) : <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
             <div>
               <div className="t-cap">조율 기간</div>
               <div style={{ fontSize: 13, fontWeight: 700 }}>{meeting.dateRange}</div>
@@ -60,8 +60,8 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
               <div className="t-cap">마감</div>
               <div style={{ fontSize: 13, fontWeight: 700 }}>{meeting.deadline}</div>
             </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          </div>}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <Users size={14} color="var(--color-text-muted)" />
             <span style={{ fontSize: 13, fontWeight: 700, color: "var(--color-text-2)" }}>
               {meeting.responseCount}/{meeting.totalCount}명
@@ -76,18 +76,15 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
             fontSize: 13, fontWeight: 700, color: "var(--color-maybe-text)",
             display: "flex", alignItems: "center", justifyContent: "space-between",
           }}>
-            {interactive && meeting.responseCount ? "응답이 마감됐어요. 추천 시간을 확인해 보세요." : "응답이 마감됐어요."}
-            {interactive && <ChevronRight size={16} color="var(--color-maybe-text)" />}
+            {meeting.role !== "PARTICIPANT" && meeting.responseCount ? "응답이 마감됐어요. 추천 시간을 확인해 보세요." : "응답이 마감됐어요."}
+            <ChevronRight size={16} color="var(--color-maybe-text)" />
           </div>
-        )}
-        {!interactive && meeting.status === "CONFIRMED" && (
-          <p className="t-cap">확정 시간은 모임장이 공유한 초대 링크에서 확인해 주세요.</p>
         )}
     </div>
   );
-  return interactive ? (
+  return (
     <Link href={resolveHref(meeting)} style={{ display: "block", textDecoration: "none", color: "inherit", borderRadius: 20 }}>
       {content}
     </Link>
-  ) : content;
+  );
 }
