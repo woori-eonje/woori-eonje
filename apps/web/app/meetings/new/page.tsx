@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useInviteSync } from "@/components/meeting/InviteRenewal";
 import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { addDays, startOfDay } from "date-fns";
@@ -187,6 +188,11 @@ export default function WizardPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+  useInviteSync(meetingId, inviteUrl, url => {
+    setInviteUrl(url);
+    setCopied(false);
+    setShareError(null);
+  });
   const now = toZonedTime(new Date(), "Asia/Seoul");
   const today = startOfDay(now);
   const minDue = now.getHours() === 23 && now.getMinutes() === 59 ? addDays(today, 1) : today;

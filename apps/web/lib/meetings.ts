@@ -24,6 +24,10 @@ export function listMeetings(): Promise<MeetingSummary[]> {
   return authGet<MeetingSummary[]>("/api/meetings");
 }
 
+export function reissueInvite(meetingId: number) {
+  return authPost<MeetingDetail>(`/api/meetings/${meetingId}/invite-token`, undefined);
+}
+
 export function getParticipantView(meetingId: number) {
   return authGet<InvitePublic>(`/api/meetings/${meetingId}/participant-view`);
 }
