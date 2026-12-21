@@ -28,6 +28,7 @@
 - 상태별로 가능한 액션을 **서버에서 강제 제한**한다 (예: READY_TO_CONFIRM 이후 참여자 응답 수정 불가).
 - `response_deadline` 범위: **현재 < 마감 < 첫 후보 시작**(첫 후보 = (`dates` 중 가장 이른 날짜, 없으면 시작일)의 가능 시작 시각, KST). 생성·수정 모두 서버에서 검증(#49).
 - 모임 수정: 기간·시간대·소요 시간은 응답자 0명일 때만(슬롯 재생성). 제목·설명·응답 마감은 응답이 있어도 COLLECTING·마감 전이면 `PATCH /api/meetings/{id}/info`로 수정 가능, 재오픈 불가(ADR `0002`, #30).
+- 모임 수정 동시성: 전체 `PATCH /api/meetings/{id}`·부분 `.../info` 모두 모임 버전(`meetings.version`)으로 낙관적 락을 건다. 수정 성공마다 +1(참여자 증가는 무관). 상태(COLLECTING)·마감 전·버전을 한 번의 조건부 UPDATE 로 확인하고, 버전만 다르면 409 `MEETING_EDIT_CONFLICT`, 그 외 0건은 `MEETING_NOT_EDITABLE`. 전체 수정도 마감 후(스케줄러 전환 전 포함)에는 불가(재오픈 방지). ADR `0005`(#69).
 - `response_deadline` 경과 시 **스케줄러가 COLLECTING → READY_TO_CONFIRM 자동 전환**. **자동 확정은 하지 않음**(모임장이 수동 확정).
 - 시작 시각이 이미 지난 추천은 확정 불가 → 409 `RECOMMENDATION_ALREADY_STARTED`(#50).
 - 응답이 0건이면 추천은 빈 배열, 확정은 409 `NO_RESPONSES`(#29, Discussion #35).

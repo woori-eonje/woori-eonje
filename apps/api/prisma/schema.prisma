@@ -87,6 +87,8 @@ model Meeting {
   inviteTokenExpiresAt DateTime?       @map("invite_token_expires_at")
   confirmedStartAt     DateTime?       @map("confirmed_start_at")
   confirmedEndAt       DateTime?       @map("confirmed_end_at")
+  // 모임장 수정(전체·부분) 버전 — 낙관적 락(#69). 수정 성공마다 +1(참여자 증가 등은 무관).
+  version              Int             @default(0)
   createdAt            DateTime        @default(now()) @map("created_at")
   updatedAt            DateTime        @updatedAt @map("updated_at")
 
