@@ -154,7 +154,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       if (e instanceof ApiError && e.code === "PARTICIPANT_NICKNAME_TAKEN") {
         setNameError("이미 사용 중인 닉네임이에요.");
       } else if (e instanceof ApiError && e.code === "INVALID_PARTICIPANT_CREDENTIALS") {
-        setError("닉네임 또는 참여 PIN을 확인해 주세요.");
+        setError("닉네임의 띄어쓰기와 참여 PIN을 다시 확인해 주세요.");
       } else {
         setError(getApiErrorMessage(e, "참여에 실패했어요. 잠시 후 다시 시도해 주세요."));
       }
@@ -242,7 +242,9 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
                 role={nameError ? "alert" : undefined}
                 style={{ color: nameError || (name && !nameValid) ? "var(--color-error)" : "var(--color-text-2)" }}>
                 {nameError ?? (isLoggedIn ? "모임에서 사용할 이름을 2~12자로 입력해 주세요."
-                  : "한글, 영문, 숫자와 띄어쓰기로 2~12자를 입력해 주세요.")}
+                  : restoring && (!name || guestNameValid)
+                    ? "참여할 때 쓴 닉네임을 띄어쓰기까지 같게 입력해 주세요."
+                    : "한글, 영문, 숫자와 띄어쓰기로 2~12자를 입력해 주세요.")}
               </div>
             </div>
 
