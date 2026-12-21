@@ -5,9 +5,10 @@ import type {
   LoginResult,
   ResetPasswordRequest,
   SignupRequest,
+  UpdateMeRequest,
   WithdrawRequest,
 } from "@whenwe/types";
-import { apiPost, authDelete, authGet, authPost, saveToken, clearToken } from "./api";
+import { apiPost, authDelete, authGet, authPatch, authPost, saveToken, clearToken } from "./api";
 
 export async function signup(email: string, password: string, nickname: string): Promise<AuthUser> {
   const body: SignupRequest = { email, password, nickname };
@@ -30,6 +31,10 @@ export async function logout(): Promise<void> {
 
 export function getMe(): Promise<AuthUser> {
   return authGet<AuthUser>("/api/auth/me");
+}
+
+export function updateNickname(body: UpdateMeRequest) {
+  return authPatch<AuthUser>("/api/auth/me", body);
 }
 
 export function requestPasswordReset(email: string): Promise<Record<string, never>> {
