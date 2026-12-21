@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { addDays, startOfDay } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
@@ -591,7 +592,7 @@ export default function WizardPage() {
                 padding: "12px 14px", fontSize: 13, lineHeight: 1.6, letterSpacing: "-0.01em",
                 color: "var(--color-primary)",
               }}>
-                링크를 받은 사람은 누구나 참여할 수 있어요. 단톡방에 바로 붙여넣으면 돼요.
+                {inviteSharingNotice}
               </div>
             </Section>
 

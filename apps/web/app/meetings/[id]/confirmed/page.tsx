@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState, useEffect, useCallback } from "react";
+import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
@@ -194,7 +195,9 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           background: "var(--color-primary-soft)", borderRadius: 14,
           padding: "12px 16px", fontSize: 13, lineHeight: 1.6, color: "var(--color-primary)", fontWeight: 600,
         }}>
-          확정 일정과 결과 조회 링크를 복사해 참여자에게 알려 주세요.
+          {meeting?.inviteUrl
+            ? <>복사한 일정에 결과 조회 링크가 포함돼요. {inviteSharingNotice}</>
+            : "확정 일정을 복사해 참여자에게 알려 주세요."}
         </div>
       </div>
 

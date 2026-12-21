@@ -2,6 +2,7 @@
 
 import { use, useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
@@ -9,6 +10,7 @@ import { Logo, Button, StatusPill } from "@/components/primitives";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
 import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, confirmMeeting, getAggregate, getVoteDetails, listParticipants, setParticipantRequired, deleteParticipant } from "@/lib/meetings";
+import { notifyParticipantDeletion, watchParticipants } from "@/lib/participantSync";
 import { canConfirm } from "@/lib/meetingTime";
 import { ApiError, getToken } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
@@ -286,6 +288,7 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
         </button>
         )}
         {meeting && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
+        {meeting?.inviteUrl && <p className="t-cap" style={{ width: "100%", margin: 0 }}>{inviteSharingNotice}</p>}
         {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
     </div>
@@ -635,7 +638,7 @@ function RequiredParticipantsPanel({
     setDeleteError(null);
     try {
       await deleteParticipant(meetingId, deleteTarget.participantId);
-      setParticipants((current) => current?.filter((p) => p.participantId !== deleteTarget.participantId) ?? current);
+      notifyParticipantDeletion(meetingId);
       setDeleteTarget(null);
       onParticipantsChanged();
     } catch (error) {
@@ -859,7 +862,9 @@ function RecommendationsTab({
   // 화면을 켜 둔 경우와 백그라운드에서 복귀한 경우 모두 시작 시각에 맞춰 갱신한다.
   const [now, setNow] = useState(Date.now);
   const refreshClock = useCallback(() => setNow(Date.now()), []);
-  const recs = recommendations?.filter((r) => canConfirm(r.startAt, now)) ?? null;
+  const recs = meeting?.respondedCount === 0
+    ? []
+    : recommendations?.filter((r) => canConfirm(r.startAt, now)) ?? null;
   const nextStart = Math.min(...(recs ?? []).map((r) => Date.parse(r.startAt)));
   useEffect(() => {
     if (!Number.isFinite(nextStart)) return;
@@ -880,7 +885,7 @@ function RecommendationsTab({
     };
   }, [nextStart, refreshClock]);
 
-  if (error) {
+  if (error && meeting?.respondedCount) {
     return (
       <div className="card" style={{ padding: 48, textAlign: "center" }}>
         <p role="alert" className="t-body2" style={{ marginBottom: 14 }}>추천 결과를 불러오지 못했어요.</p>
@@ -943,6 +948,11 @@ function RecommendationsTab({
       router.replace(`/meetings/${meetingId}/confirmed`);
     } catch (e) {
       confirmDialog.current?.close();
+      // 다른 탭에서 응답자가 삭제되면 추천 ID도 사라질 수 있다.
+      if (e instanceof ApiError && (e.code === "NO_RESPONSES" || e.code === "MEETING_NOT_FOUND")) {
+        onParticipantsChanged();
+        return;
+      }
       if (e instanceof ApiError && e.code === "MEETING_ALREADY_CONFIRMED") {
         router.replace(`/meetings/${meetingId}/confirmed`);
         return;
@@ -1154,11 +1164,24 @@ function RecommendationsTab({
 ══════════════════════════════════════════════════════ */
 export default function DashboardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
   const searchParams = useSearchParams();
   const mid = Number(id);
   const [tab, setTab] = useState<Tab>(() => searchParams.get("tab") === "recommendations" ? "recommendations" : "aggregate");
+  // 참여자 변경 시 이전 요청과 확정 창을 함께 폐기하되, 사용자가 보고 있던 탭은 유지한다.
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  return <Dashboard key={`${mid}:${revision}`} mid={mid} tab={tab} setTab={setTab} refresh={refresh} />;
+}
+
+function Dashboard({ mid, tab, setTab, refresh }: {
+  mid: number;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  refresh: () => void;
+}) {
+  const router = useRouter();
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [meetingError, setMeetingError] = useState<string | null>(null);
   const [recs, setRecs] = useState<ApiRec[] | null>(null);
   const [recsError, setRecsError] = useState(false);
@@ -1263,12 +1286,9 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     loadVoteDetails();
   }, [loadRecommendations, loadVoteDetails]);
 
-  const refreshParticipantData = useCallback(() => {
-    setMeeting(null);
-    fetchMeeting();
-    loadAggregate();
-    refreshRecommendations();
-  }, [fetchMeeting, loadAggregate, refreshRecommendations]);
+  useEffect(() => {
+    return watchParticipants(mid, meeting, () => getMeeting(mid), refresh, setCheckFailed);
+  }, [mid, meeting, refresh]);
 
   useEffect(() => {
     if (!getToken()) { router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`); return; }
@@ -1306,6 +1326,12 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
             meeting={meeting}
             onUpdated={(m) => { setMeeting(m); loadAggregate(); refreshRecommendations(); }}
           />
+          {checkFailed && (
+            <div role="alert" className="card tight">
+              <p className="t-body2">최신 응답을 확인하지 못했어요. 이전에 불러온 내용이 표시돼요.</p>
+              <Button outline size="sm" onClick={refresh}>다시 불러오기</Button>
+            </div>
+          )}
           <PageTabs tab={tab} setTab={setTab} />
 
           {tab === "aggregate"
@@ -1322,7 +1348,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
                   onVoteDetailsRetry={loadVoteDetails}
                   onConfirmed={() => setRecs([])}
                   onRecommendationsChanged={refreshRecommendations}
-                  onParticipantsChanged={refreshParticipantData}
+                  onParticipantsChanged={refresh}
                 />
               )}
         </> : meeting && (
