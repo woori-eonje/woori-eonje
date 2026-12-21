@@ -1,7 +1,7 @@
 export function DeadlineTime({ value, onChange, startTime, error }: {
   value: string;
   onChange: (time: string) => void;
-  startTime: string;
+  startTime?: string;
   error: string | null;
 }) {
   return (
@@ -12,7 +12,7 @@ export function DeadlineTime({ value, onChange, startTime, error }: {
         aria-invalid={!!value && !!error} aria-describedby="deadline-hint" />
       <span id="deadline-hint" className="t-cap" aria-live="polite"
         style={{ color: value && error ? "var(--color-error)" : undefined }}>
-        {error ?? `첫 후보 시간은 ${startTime}예요.`}
+        {error ?? (startTime ? `첫 후보 시간은 ${startTime}예요.` : "한국 시간 기준으로 마감돼요.")}
       </span>
     </label>
   );
