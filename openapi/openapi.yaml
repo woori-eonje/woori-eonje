@@ -405,6 +405,39 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
 
+  /api/meetings/{meetingId}/invite-token:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    post:
+      tags: [Meetings]
+      operationId: reissueInviteToken
+      summary: 초대 링크 재발급 (모임장 — 이전 링크 무효화)
+      description: |
+        초대 토큰을 새로 만들어 이전 링크를 끊는다. 재발급 이후 들어온 요청부터 이전 토큰으로는 초대 조회·참여 등록·
+        닉네임+PIN 재접속·캘린더(.ics)가 모두 404 INVITE_TOKEN_INVALID. 모임 상태와 무관하게 가능하며 만료 시각(응답 마감)은 그대로.
+        참여자·제출한 응답·비회원 수정 토큰(X-Participant-Edit-Token)은 API 수준에서 유지된다 — 기기에 저장된 수정
+        토큰으로 계속 제출할 수 있다(클라이언트가 초대 토큰이 아닌 모임 ID 기준으로 저장해야 같은 기기에서 이어짐).
+        다른 기기의 비회원은 새 링크에서 닉네임+PIN으로, 회원은 새 링크에서 로그인하면 기존 참여가 이어진다.
+        이미 등록된 원치 않는 참여자는 재발급으로 정리되지 않으므로 참여자 삭제(수집 단계에서만)를 쓴다.
+        모임 내용 수정이 아니므로 version 은 바뀌지 않는다. 응답은 새 inviteUrl 이 담긴 모임 상세.
+      responses:
+        '200':
+          description: 재발급 성공
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MeetingDetail' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
   /api/meetings/{meetingId}/participant-view:
     parameters:
       - $ref: '#/components/parameters/MeetingId'

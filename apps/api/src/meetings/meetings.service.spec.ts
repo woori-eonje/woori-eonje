@@ -1356,3 +1356,95 @@ describe('MeetingsService.getMeetingForParticipant — 참여자 읽기 전용 �
     ).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
   });
 });
+
+// ── #63 초대 링크 재발급 ─────────────────────────────────────────
+// 초대 토큰만 바꾼다 — 참여자·응답·수정 토큰은 건드리지 않는다(가짜에 participant API 가 없어
+// 건드리면 TypeError 로 실패한다).
+describe('MeetingsService.reissueInviteToken — 초대 링크 재발급(#63)', () => {
+  const OWNER_ID = 1;
+
+  function setup(exists = true) {
+    const row = {
+      id: 7,
+      ownerId: OWNER_ID,
+      inviteToken: 'old-token',
+      version: 2,
+    };
+    const updateMany = jest.fn(
+      (args: {
+        where: { id: number; ownerId: number };
+        data: { inviteToken: string };
+      }) => {
+        if (!exists || args.where.id !== row.id) {
+          return Promise.resolve({ count: 0 });
+        }
+        Object.assign(row, args.data);
+        return Promise.resolve({ count: 1 });
+      },
+    );
+    const prisma = {
+      meeting: {
+        findUnique: () => Promise.resolve(exists ? { ...row } : null),
+        updateMany,
+      },
+    } as unknown as PrismaService;
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+    jest.spyOn(service, 'getMeeting').mockImplementation(() =>
+      Promise.resolve({
+        meetingId: 7,
+        inviteUrl: `/invite/${row.inviteToken}`,
+      } as never),
+    );
+    return { service, row, updateMany };
+  }
+
+  it('새 초대 토큰으로 바꾸고 새 링크가 담긴 상세를 돌려준다(버전은 그대로)', async () => {
+    const { service, row, updateMany } = setup();
+
+    const detail = await service.reissueInviteToken(7, OWNER_ID);
+
+    expect(row.inviteToken).not.toBe('old-token');
+    expect(row.inviteToken).toMatch(/^[0-9a-f-]{36}$/);
+    expect(detail.inviteUrl).toBe(`/invite/${row.inviteToken}`);
+    expect(row.version).toBe(2);
+    // 소유자 조건을 UPDATE 에도 건다(사전 검증과 쓰기 사이 경합 방어).
+    expect(updateMany.mock.calls[0][0].where).toEqual({
+      id: 7,
+      ownerId: OWNER_ID,
+    });
+    expect(Object.keys(updateMany.mock.calls[0][0].data)).toEqual([
+      'inviteToken',
+    ]);
+  });
+
+  it('모임장이 아니면 403(FORBIDDEN_MEETING_OWNER_ONLY)이고 바뀌지 않는다', async () => {
+    const { service, row, updateMany } = setup();
+
+    await expect(service.reissueInviteToken(7, 99)).rejects.toMatchObject({
+      code: 'FORBIDDEN_MEETING_OWNER_ONLY',
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(row.inviteToken).toBe('old-token');
+  });
+
+  it('없는 모임은 404(MEETING_NOT_FOUND)', async () => {
+    const { service, updateMany } = setup(false);
+
+    await expect(service.reissueInviteToken(7, OWNER_ID)).rejects.toMatchObject(
+      { code: 'MEETING_NOT_FOUND' },
+    );
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('소유자 확인 뒤 쓰기 전에 모임이 삭제되면 500 이 아니라 404', async () => {
+    const { service, updateMany } = setup();
+    updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(service.reissueInviteToken(7, OWNER_ID)).rejects.toMatchObject(
+      { code: 'MEETING_NOT_FOUND' },
+    );
+  });
+});
