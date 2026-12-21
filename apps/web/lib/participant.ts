@@ -65,8 +65,17 @@ export function saveParticipant(token: string, p: StoredParticipant): void {
   localStorage.setItem(storageKey(token, p.editToken === null), JSON.stringify(p));
 }
 
-export function forgetGuest(token: string): void {
+export function draftKey(meetingId: number, participantId: number) {
+  return `whenwe:draft:${meetingId}:${participantId}`;
+}
+
+export function forgetGuest(token: string, meetingId: number, expected: StoredParticipant) {
+  const current = loadParticipant(token);
+  if (!expected.editToken || current?.participantId !== expected.participantId ||
+      current.editToken !== expected.editToken) return false;
+  sessionStorage.removeItem(draftKey(meetingId, current.participantId));
   localStorage.removeItem(storageKey(token, false));
+  return true;
 }
 
 export function loadParticipant(token: string): StoredParticipant | null {

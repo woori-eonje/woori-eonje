@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, use, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { persistDraft, restoreDraft, type DraftSource } from "@/components/time-select/draft";
 import { TopBar, Button } from "@/components/primitives";
@@ -13,7 +14,7 @@ import type { SlotState } from "@/types/meeting";
 import { ApiError } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
-import { loadParticipant, type StoredParticipant } from "@/lib/participant";
+import { draftKey, loadParticipant, type StoredParticipant } from "@/lib/participant";
 import {
   fetchSlots,
   fetchMyPicks,
@@ -43,7 +44,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [draftSource, setDraftSource] = useState<DraftSource | null>(null);
   const [restored, setRestored] = useState(false);
-  const verifyParticipant = useParticipantGuard(token, participant);
+  const verifyParticipant = useParticipantGuard(token, participant, vm?.meetingId);
   const dateStrip = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +89,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       ]);
       if (!verifyParticipant(p)) return;
       const source = {
-        key: `whenwe:draft:${invite.meetingId}:${p.participantId}`,
+        key: draftKey(invite.meetingId, p.participantId),
         saved: myPicks,
       };
       const initialPicks = restoreDraft(source, dayGroups);
@@ -127,23 +128,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (!vm || closed) return;
-    // 긴 조율 기간에도 브라우저 타이머의 최대 지연 시간을 넘기지 않는다.
-    let timer: number;
-    const checkDeadline = () => {
-      window.clearTimeout(timer);
-      const remaining = vm.deadlineMs - Date.now();
-      if (remaining <= 0) setClosed(true);
-      else timer = window.setTimeout(checkDeadline, Math.min(remaining, 86_400_000));
-    };
-    checkDeadline();
-    document.addEventListener("visibilitychange", checkDeadline);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", checkDeadline);
-    };
-  }, [vm, closed]);
+  // 모임장이 마감을 연장했을 수 있어 기존 마감 시점에 다시 조회한다.
+  useInviteDeadline(loading || closed || submitting || loadError ? undefined : vm?.deadlineMs, () => {
+    void load();
+  });
 
   // 참여자는 1시간 슬롯 단위로 응답하고, 백엔드가 소요시간만큼 연속 가능한 구간을 계산한다.
   const summary = useMemo(() => {
@@ -292,7 +280,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     if (summary.total === 0 || submitting || !vm || !participant) return;
     if (!verifyParticipant(participant)) return;
     if (closed || Date.now() >= vm.deadlineMs) {
-      setClosed(true);
+      void load();
       return;
     }
     setSubmitting(true);

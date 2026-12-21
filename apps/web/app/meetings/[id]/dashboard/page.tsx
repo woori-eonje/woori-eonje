@@ -185,10 +185,6 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
   const [copyError, setCopyError] = useState<string | null>(null);
   const handleCopy = async () => {
     if (!meeting?.inviteUrl) return;
-    if (Date.parse(meeting.responseDeadline) <= Date.now()) {
-      setCopyError("응답 마감 시간이 지나 초대 링크가 만료됐어요.");
-      return;
-    }
     setCopyError(null);
     setCopied(false);
     try {
@@ -196,7 +192,7 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopyError("복사하지 못했어요. 위의 초대 링크를 직접 선택해 복사해 주세요.");
+      setCopyError("복사하지 못했어요. 위의 링크를 직접 선택해 복사해 주세요.");
     }
   };
 
@@ -271,12 +267,12 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
       {/* 액션 버튼 */}
       <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "0 1 380px", minWidth: 0, position: "relative", zIndex: 1 }}>
         {meeting && meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}
-        {collecting && meeting.inviteUrl && (
-          <input className="input" aria-label="초대 링크" readOnly value={meeting.inviteUrl}
+        {meeting?.inviteUrl && (
+          <input className="input" aria-label={collecting ? "초대 링크" : "결과 조회 링크"} readOnly value={meeting.inviteUrl}
             style={{ flex: "1 1 180px", minWidth: 0, height: 40, fontSize: 13 }}
             onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
         )}
-        {collecting && meeting.inviteUrl && (
+        {meeting?.inviteUrl && (
         <button onClick={handleCopy} style={{
           height: 44, padding: "0 18px", borderRadius: 14,
           border: "1px solid var(--color-primary)", background: "#fff",
@@ -286,11 +282,11 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
           display: "inline-flex", alignItems: "center", gap: 8,
           transition: "background 160ms",
         }}>
-          <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : "링크 복사"}
+          <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
         </button>
         )}
         {meeting && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
-        {collecting && copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
+        {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
     </div>
   );
@@ -908,7 +904,7 @@ function RecommendationsTab({
           <p className="t-body2">
             {expired ? "추천 시간이 모두 지났어요. 새 모임을 만들어 다시 일정을 조율해 주세요."
               : meeting.respondedCount ? "추천 결과를 다시 불러와 주세요."
-              : meeting.status === "COLLECTING" ? "위의 초대 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
+              : meeting.status === "COLLECTING" ? "위의 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
           </p>
           {meeting.respondedCount > 0 && <Button outline onClick={onRetry}>다시 불러오기</Button>}
         </div>
@@ -1172,7 +1168,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   const [voteDetails, setVoteDetails] = useState<VoteDetailsResponse | null>(null);
   const [voteDetailsError, setVoteDetailsError] = useState(false);
 
-  // 스케줄러가 상태를 갱신하기 전에도 만료된 초대 링크는 노출하지 않는다.
+  // 스케줄러가 상태를 갱신하기 전에도 마감 시각에 수집 중 표시를 바꾼다.
   useEffect(() => {
     if (meeting?.status !== "COLLECTING") return;
     let timer: number;

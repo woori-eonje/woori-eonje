@@ -7,7 +7,7 @@ import { toZonedTime } from "date-fns-tz";
 import { Clock, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { TopBar, Button } from "@/components/primitives";
 import { DeadlineTime } from "@/components/meeting/DeadlineTime";
-import { deadlineError, deadlineISO, firstCandidate, toYMD } from "@/lib/meetingTime";
+import { deadlineError, deadlineISO, firstCandidate, timeRangeError, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Users, BookOpen, Briefcase, Copy, Share } from "@/components/icons";
 import { createMeeting } from "@/lib/meetings";
@@ -195,9 +195,10 @@ export default function WizardPage() {
   const timeRange = data.range === "custom"
     ? { s: data.customStart, e: data.customEnd }
     : (RANGE_TIME[data.range] ?? RANGE_TIME.evening);
-  const customHours = parseInt(data.customEnd, 10) - parseInt(data.customStart, 10);
-  const invalidTime = data.range === "custom" && !(customHours >= Math.max(1, data.duration));
-
+  const rangeError = data.range === "custom"
+    ? timeRangeError(data.customStart, data.customEnd, Math.max(1, data.duration))
+    : null;
+  const invalidTime = !!rangeError;
   const timeError = first && data.due && !invalidTime
     ? deadlineError(deadline, first, timeRange.s, new Date().getTime()) : null;
 
@@ -544,7 +545,7 @@ export default function WizardPage() {
           <div className="bottom-bar">
             {!sameDay && timeError && <p role="alert" className="t-cap">{timeError} 이전 단계에서 마감일을 다시 골라주세요.</p>}
             {createError && !timeError && <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", textAlign: "center", margin: 0 }}>{createError}</p>}
-            {invalidTime && <p role="alert" className="t-cap">같은 날 안에서 {data.duration || 1}시간 이상 이어지는 시간대를 골라주세요.</p>}
+            {invalidTime && <p role="alert" className="t-cap">{rangeError}</p>}
             <Button block primary disabled={!data.duration || !data.range || invalidTime || !!timeError || creating} onClick={handleNext}>
               {creating ? "생성 중…" : "모임 만들기"}
             </Button>

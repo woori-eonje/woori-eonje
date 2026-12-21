@@ -7,6 +7,10 @@ import { Calendar, ChevronRight } from "@/components/icons";
 import { ApiError, getToken } from "@/lib/api";
 import { getMe } from "@/lib/auth";
 import { getApiErrorMessage } from "@/lib/errors";
+import { ForgetGuestButton } from "./ForgetGuestButton";
+import { useInviteDeadline } from "./useInviteDeadline";
+import { useRestoreLimit } from "./useRestoreLimit";
+import { InviteProgress, WaitingScreen } from "./InviteStatus";
 import type { InviteVM } from "@/lib/invite";
 import {
   registerParticipant,
@@ -14,7 +18,6 @@ import {
   isValidGuestSession,
   saveParticipant,
   loadParticipant,
-  forgetGuest,
   type StoredParticipant,
 } from "@/lib/participant";
 
@@ -23,6 +26,13 @@ const GUEST_NAME_PATTERN = /^[가-힣A-Za-z0-9]+(?: [가-힣A-Za-z0-9]+)*$/;
 export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
   const router = useRouter();
   const authAtJoin = useRef<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  const deadline = Date.parse(vm.responseDeadline);
+  useInviteDeadline(deadline, () => {
+    setExpired(true);
+    router.refresh();
+  });
+
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [saved, setSaved] = useState<StoredParticipant | null>(null);
   const [showGuestForm, setShowGuestForm] = useState(false);
@@ -39,6 +49,8 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     && GUEST_NAME_PATTERN.test(normalizedName);
   const nameValid = isLoggedIn ? normalizedName.length >= 2 && normalizedName.length <= 12 : guestNameValid;
   const restoring = guestMode === "restore";
+  const limit = useRestoreLimit(normalizedName);
+  const limited = restoring && limit.seconds > 0;
   const [nameError, setNameError] = useState<string | null>(null);
   const pinError = (pin.length > 0 || pinConfirm.length > 0) && pin.length !== 4;
   const confirmError = pinConfirm.length > 0 && pin.length === 4 && pinConfirm !== pin;
@@ -48,7 +60,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
   };
   const pinValid = /^\d{4}$/.test(pin);
   const valid =
-    !nameError && nameValid
+    !limited && !nameError && nameValid
     && (
       isLoggedIn
       || (pinValid && (guestMode === "restore" || pin === pinConfirm))
@@ -83,8 +95,15 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     };
   }, [token]);
 
+  const isClosed = () => {
+    if (new Date().getTime() < deadline) return false;
+    setExpired(true);
+    router.refresh();
+    return true;
+  };
+
   const handleStart = async () => {
-    if (!valid || submitting) return;
+    if (!valid || submitting || isClosed()) return;
     if (getToken() !== authAtJoin.current || Boolean(getToken()) !== isLoggedIn) {
       window.location.reload();
       return;
@@ -118,9 +137,18 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       });
       router.push(`/invite/${token}/time-select`);
     } catch (e) {
+      if (e instanceof ApiError && (e.status === 410 || e.code === "RESPONSE_DEADLINE_PASSED")) {
+        setExpired(true);
+        router.refresh();
+        return;
+      }
       // 로그인 참여인데 토큰이 만료/부재면 로그인으로 유도.
       if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
         router.push(`/login?redirect=${encodeURIComponent(`/invite/${token}`)}`);
+        return;
+      }
+      if (restoring && limit.record(e)) {
+        setSubmitting(false);
         return;
       }
       if (e instanceof ApiError && e.code === "PARTICIPANT_NICKNAME_TAKEN") {
@@ -133,6 +161,8 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       setSubmitting(false);
     }
   };
+
+  if (expired) return <WaitingScreen vm={vm} />;
 
   // 모임 정보 카드 (공통)
   const MeetingInfoCard = (
@@ -156,6 +186,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         </div>
       </div>
 
+      <InviteProgress invite={vm} />
       {vm.description && <p className="t-body2">{vm.description}</p>}
 
       <div className="divider" />
@@ -321,6 +352,12 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         </div>
 
         <div className="bottom-bar">
+          {limited && (
+            <div className="t-cap" style={{ textAlign: "center" }}>
+              <p role="alert">{limit.reason}</p>
+              <p role="timer">{Math.floor(limit.seconds / 60)}분 {limit.seconds % 60}초 후에 다시 시도할 수 있어요.</p>
+            </div>
+          )}
           {(error || nameError) && <p className="t-cap" role={error ? "alert" : undefined} style={{ color: "var(--color-error)", fontWeight: 700 }}>
             {error ?? "닉네임을 변경하거나 기존 응답을 불러와 주세요."}
           </p>}
@@ -353,6 +390,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
             <div className="card tight" style={{ display: "grid", gap: 12 }}>
               <strong>{saved.guestName}님으로 참여 중이에요</strong>
               <Button block primary onClick={() => {
+                if (isClosed()) return;
                 const active = loadParticipant(token);
                 if (active?.participantId === saved.participantId && active.editToken === saved.editToken) {
                   router.push(`/invite/${token}/time-select`);
@@ -360,12 +398,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
                   setSaved(active);
                 }
               }}>이어서 하기</Button>
-              <button type="button" className="t-cap" style={{ cursor: "pointer" }}
-                onClick={() => {
-                  if (!window.confirm("이 기기에서만 참여 정보를 지울까요? PIN이 없으면 기존 응답을 다시 열 수 없어요.")) return;
-                  forgetGuest(token);
-                  setSaved(null);
-                }}>이 기기에서 참여 정보 지우기</button>
+              <ForgetGuestButton token={token} meetingId={vm.meetingId} participant={saved} onForgot={() => setSaved(null)} />
             </div>
           )}
 
