@@ -241,7 +241,9 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
               <div id="participant-name-help" className="t-cap"
                 role={nameError ? "alert" : undefined}
                 style={{ color: nameError || (name && !nameValid) ? "var(--color-error)" : "var(--color-text-2)" }}>
-                {nameError ?? (isLoggedIn ? "모임에서 사용할 이름을 2~12자로 입력해 주세요."
+                {nameError ?? (isLoggedIn
+                  ? nameValid ? "이 모임에서만 사용하는 이름이에요."
+                    : "모임에서는 2~12자 이름을 사용해요. 여기서 바꿔도 계정 닉네임은 그대로예요."
                   : restoring && (!name || guestNameValid)
                     ? "참여할 때 쓴 닉네임을 띄어쓰기까지 같게 입력해 주세요."
                     : "한글, 영문, 숫자와 띄어쓰기로 2~12자를 입력해 주세요.")}

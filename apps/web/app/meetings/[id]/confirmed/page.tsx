@@ -24,26 +24,45 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const [detailsError, setDetailsError] = useState(false);
+  const fetchDetails = useCallback(async (current: MeetingDetail) => {
+    try {
+      const [people, recs, details] = await Promise.all([
+        listParticipants(current.meetingId), getRecommendations(current.meetingId), getVoteDetails(current.meetingId),
+      ]);
+      const confirmed = recs.recommendations.find(rec =>
+        Date.parse(rec.startAt) === Date.parse(current.confirmedStartAt!) &&
+        Date.parse(rec.endAt) === Date.parse(current.confirmedEndAt!));
+      const statuses = details.recommendations.find(detail =>
+        detail.recommendationId === confirmed?.recommendationId)?.participantStatuses ?? [];
+      setParticipantStatuses(new Map(statuses.map(item => [item.participantId, item.status])));
+      setParticipants(people.participants);
+    } catch {
+      setDetailsError(true);
+    }
+  }, []);
+
   const fetchConfirmedData = useCallback(() => {
-    Promise.all([getMeeting(Number(id)), listParticipants(Number(id)), getRecommendations(Number(id)), getVoteDetails(Number(id))])
-      .then(([meetingResult, participantsResult, recommendationsResult, voteDetailsResult]) => {
-        setMeeting(meetingResult);
-        setParticipants(participantsResult.participants);
-        const confirmedRecommendation = recommendationsResult.recommendations.find((recommendation) =>
-          recommendation.startAt === meetingResult.confirmedStartAt
-          && recommendation.endAt === meetingResult.confirmedEndAt,
-        );
-        const statuses = voteDetailsResult.recommendations.find((detail) => detail.recommendationId === confirmedRecommendation?.recommendationId)?.participantStatuses ?? [];
-        setParticipantStatuses(new Map(statuses.map((item) => [item.participantId, item.status])));
-      })
-      .catch((e: unknown) => {
-        if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
-          router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
-          return;
-        }
-        setError(getApiErrorMessage(e, "확정된 일정 정보를 불러오지 못했어요."));
-      });
-  }, [id, router]);
+    getMeeting(Number(id)).then(current => {
+      if (current.status !== "CONFIRMED") {
+        router.replace(`/meetings/${id}/dashboard`);
+        return;
+      }
+      if (!current.confirmedStartAt || !current.confirmedEndAt ||
+          !(Date.parse(current.confirmedStartAt) < Date.parse(current.confirmedEndAt))) {
+        setError("확정 시간을 확인할 수 없어요.");
+        return;
+      }
+      setMeeting(current);
+      void fetchDetails(current);
+    }).catch((e: unknown) => {
+      if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
+        router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
+        return;
+      }
+      setError(getApiErrorMessage(e, "확정된 일정 정보를 불러오지 못했어요."));
+    });
+  }, [id, router, fetchDetails]);
 
   useEffect(() => {
     if (!getToken()) { router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`); return; }
@@ -85,6 +104,22 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
     }
   };
 
+  if (!meeting) {
+    return (
+      <main className="screen white">
+        <TopBar title="모임 일정" onBack={() => router.push("/meetings")} />
+        <div style={{ margin: "auto", padding: 20 }}>
+          {error ? (
+            <div role="alert" className="card" style={{ textAlign: "center" }}>
+              <p className="t-body2" style={{ marginBottom: 12 }}>{error}</p>
+              <Button onClick={() => { setError(null); fetchConfirmedData(); }}>다시 시도</Button>
+            </div>
+          ) : <p role="status">일정을 확인하고 있어요.</p>}
+        </div>
+      </main>
+    );
+  }
+
   const confirmedDateLine = meeting?.confirmedStartAt
     ? formatInTimeZone(meeting.confirmedStartAt, TZ, "M.d (EEE)", { locale: ko })
     : null;
@@ -101,13 +136,6 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
       />
 
       <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 16 }}>
-
-        {error && (
-          <div role="alert" className="card" style={{ textAlign: "center" }}>
-            <p className="t-body2" style={{ marginBottom: 12 }}>{error}</p>
-            <Button onClick={() => { setError(null); fetchConfirmedData(); }}>다시 시도</Button>
-          </div>
-        )}
 
         {actionError && <p role="alert" className="t-cap" style={{ color: "var(--color-error)" }}>{actionError}</p>}
 
@@ -135,7 +163,13 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           <div className="t-cap" style={{ color: "var(--color-text-2)", fontWeight: 800, textTransform: "uppercase" as const, letterSpacing: "0.04em" }}>
             참여자 {meeting?.participantCount ?? "–"}명
           </div>
-          {!participants && <div className="skeleton" style={{ height: 32, borderRadius: 8 }} />}
+          {detailsError && (
+            <div role="alert">
+              <p className="t-body2">참여자별 상태를 불러오지 못했어요.</p>
+              <Button size="sm" outline onClick={() => { setDetailsError(false); void fetchDetails(meeting); }}>다시 시도</Button>
+            </div>
+          )}
+          {!participants && !detailsError && <div className="skeleton" style={{ height: 32, borderRadius: 8 }} />}
           {participants?.length === 0 && (
             <div className="t-body2" style={{ color: "var(--color-text-2)" }}>아직 참여자가 없어요.</div>
           )}

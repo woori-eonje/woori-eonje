@@ -1,3 +1,7 @@
+"use client";
+
+import { useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Logo } from "@/components/primitives";
 import type { InviteVM } from "@/lib/invite";
@@ -19,6 +23,26 @@ export function InviteProgress({ invite }: { invite: Progress }) {
 }
 
 export function WaitingScreen({ vm }: { vm: InviteVM }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  useEffect(() => {
+    let timer: number;
+    const check = () => {
+      if (document.hidden) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => startTransition(() => router.refresh()), 150);
+    };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) check(); };
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", restored);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", restored);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [router]);
   return (
     <main className="screen white">
       <div style={{ padding: "14px 20px" }}><Logo size={24} /></div>
@@ -29,6 +53,9 @@ export function WaitingScreen({ vm }: { vm: InviteVM }) {
         </div>
         <h2 className="t-h3">응답 수집이 마감됐어요</h2>
         <p className="t-body2">모임장이 시간을 정하고 있어요. 일정이 확정되면 이 링크에서 확인할 수 있어요.</p>
+        <button className="btn primary" disabled={pending} onClick={() => startTransition(() => router.refresh())}>
+          {pending ? "확인 중…" : "확정 여부 확인"}
+        </button>
         <Link href="/" className="btn outline">홈으로 가기</Link>
       </div>
     </main>
