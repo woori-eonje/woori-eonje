@@ -4,13 +4,16 @@ import { useState, useEffect, useRef } from "react";
 import { addDays, differenceInCalendarDays, eachDayOfInterval, startOfDay } from "date-fns";
 import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import { Button } from "@/components/primitives";
+import { HourSelect } from "@/components/meeting/HourSelect";
 import { DeadlineTime } from "@/components/meeting/DeadlineTime";
-import { deadlineError, deadlineISO, firstCandidate, timeRangeError, toYMD } from "@/lib/meetingTime";
+import { deadlineError, deadlineISO, firstCandidate, slotIds, timeRangeError, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
 import { fetchSlots } from "@/lib/availability";
 import { getApiErrorMessage } from "@/lib/errors";
 import { meetingInfoChanges } from "@/lib/meetingInfo";
-import { updateMeeting, updateMeetingInfo } from "@/lib/meetings";
+import { getToken } from "@/lib/api";
+import { meetingFieldsChanged } from "@/lib/participantSync";
+import { getMeeting, updateMeeting, updateMeetingInfo } from "@/lib/meetings";
 import type { MeetingCategory, MeetingDetail } from "@whenwe/types";
 
 const CATEGORIES: { id: MeetingCategory; label: string }[] = [
@@ -29,7 +32,13 @@ export function MeetingEditModal({
   onClose: () => void;
   onUpdated: (m: MeetingDetail) => void;
 }) {
-  const partial = meeting.respondedCount > 0;
+  const [original] = useState(meeting);
+  const partial = original.respondedCount > 0;
+  const blocked = meeting.status !== "COLLECTING" ? "응답이 마감되어 저장할 수 없어요."
+    : partial !== (meeting.respondedCount > 0) ? "응답 현황이 바뀌어 수정 가능한 항목이 달라졌어요. 작성한 내용을 복사하고 수정창을 다시 열어 주세요."
+    : meetingFieldsChanged(original, meeting)
+      ? "다른 곳에서 모임을 수정했어요. 작성한 내용을 복사하고 수정창을 다시 열어 주세요."
+      : null;
   const [title, setTitle] = useState(meeting.title);
   const [desc, setDesc] = useState(meeting.description ?? "");
   const [category, setCategory] = useState<MeetingCategory>(meeting.category);
@@ -37,6 +46,7 @@ export function MeetingEditModal({
   const [to, setTo] = useState<Date | undefined>(new Date(`${meeting.endDate}T00:00:00`));
   const [due, setDue] = useState<Date | undefined>(() => startOfDay(toZonedTime(meeting.responseDeadline, "Asia/Seoul")));
   const [dueTime, setDueTime] = useState(() => formatInTimeZone(meeting.responseDeadline, "Asia/Seoul", "HH:mm"));
+  const originalSlots = useRef("");
   const [specificDates, setSpecificDates] = useState<string[] | null>(null);
   const [datesLoading, setDatesLoading] = useState(true);
   const [datesError, setDatesError] = useState(false);
@@ -51,20 +61,21 @@ export function MeetingEditModal({
   // 목록을 확인하기 전에는 저장(모든 날짜 슬롯 재생성)을 허용하지 않는다.
   useEffect(() => {
     let active = true;
-    fetchSlots(meeting.meetingId)
+    fetchSlots(original.meetingId)
       .then((days) => {
         if (!active) return;
         if (days.length === 0) {
           setDatesError(true);
           return;
         }
-        const count = differenceInCalendarDays(meeting.endDate, meeting.startDate) + 1;
+        originalSlots.current = slotIds(days);
+        const count = differenceInCalendarDays(original.endDate, original.startDate) + 1;
         setSpecificDates(days.length < count ? days.map((day) => day.dateKey) : null);
       })
       .catch(() => { if (active) setDatesError(true); })
       .finally(() => { if (active) setDatesLoading(false); });
     return () => { active = false; };
-  }, [meeting.meetingId, meeting.startDate, meeting.endDate, retry]);
+  }, [original, retry]);
 
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -89,7 +100,7 @@ export function MeetingEditModal({
     ? due > first ? "첫 후보일 또는 그 이전으로 마감일을 바꿔 주세요."
       : deadlineError(deadline, first, startTime, new Date().getTime())
     : null;
-  const valid = title.trim().length >= (partial ? 1 : 2) && !!from && !!to && !!first && !!due
+  const valid = !blocked && title.trim().length >= (partial ? 1 : 2) && !!from && !!to && !!first && !!due
     && (!partial || Object.keys(changes).length > 0)
     && (!checkDeadline || (!datesLoading && !datesError && !timeError && !rangeError));
 
@@ -114,6 +125,18 @@ export function MeetingEditModal({
     setSaving(true);
     setError(null);
     try {
+      const account = getToken();
+      const [current, currentSlots] = await Promise.all([
+        getMeeting(original.meetingId), partial ? null : fetchSlots(original.meetingId),
+      ]);
+      if (!account || getToken() !== account || current.status !== "COLLECTING" ||
+          Date.parse(current.responseDeadline) <= new Date().getTime() ||
+          partial !== (current.respondedCount > 0) || meetingFieldsChanged(original, current) ||
+          (currentSlots && slotIds(currentSlots) !== originalSlots.current)) {
+        setError("모임 정보나 후보 시간이 바뀌었거나 응답이 마감됐어요. 작성한 내용을 복사하고 모임을 다시 확인해 주세요.");
+        setSaving(false);
+        return;
+      }
       const updated = partial ? await updateMeetingInfo(meeting.meetingId, changes) : await updateMeeting(meeting.meetingId, {
         title: title.trim(),
         description: desc.trim() || null,
@@ -161,6 +184,7 @@ export function MeetingEditModal({
           boxShadow: "0 12px 40px rgba(0,0,0,0.18)",
         }}
       >
+        {blocked && <p role="alert" className="t-body2">{blocked}</p>}
         <h3 id="edit-modal-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.025em" }}>모임 수정</h3>
 
         {field("모임명", (
@@ -223,11 +247,11 @@ export function MeetingEditModal({
                 {!dates.length && <p className="t-cap" role="alert">날짜를 하나 이상 선택해 주세요.</p>}
               </>
             ))}
-            {field("선택 가능 시간대", (
+            {field("선택 가능 시간대 (1시간 단위)", (
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <input aria-label="시작 시간" className="input" type="time" step="3600" value={startTime} onChange={(e) => setStartTime(e.target.value ? `${e.target.value.split(":")[0]}:00` : "")} style={{ flex: 1, minWidth: 0 }} />
+                <HourSelect label="시작 시간" value={startTime} onChange={setStartTime} />
                 <span style={{ color: "var(--color-text-muted)" }}>–</span>
-                <input aria-label="종료 시간" className="input" type="time" step="3600" value={endTime} onChange={(e) => setEndTime(e.target.value ? `${e.target.value.split(":")[0]}:00` : "")} style={{ flex: 1, minWidth: 0 }} />
+                <HourSelect label="종료 시간" value={endTime} onChange={setEndTime} />
               </div>
             ))}
             {rangeError && <p className="t-cap" role="alert">{rangeError}</p>}

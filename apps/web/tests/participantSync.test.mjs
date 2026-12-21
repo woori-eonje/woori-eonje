@@ -90,3 +90,14 @@ test("복귀 시 일시적으로 조회에 실패해도 수정 중인 화면을 
   assert.equal(h.failed(), false);
   assert.equal(h.count(), 0);
 });
+
+test("참여자가 늘거나 마감이 변경되면 최신 모임 정보가 필요하다", async t => {
+  let current = { ...meeting, participantCount: 3 };
+  const h = setup(t, async () => current);
+  h.win.dispatchEvent(new Event("focus"));
+  await h.flush();
+  current = { ...meeting, responseDeadline: "2027-01-12T00:00:00Z" };
+  h.win.dispatchEvent(new Event("focus"));
+  await h.flush();
+  assert.equal(h.count(), 2);
+});

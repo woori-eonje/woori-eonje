@@ -8,7 +8,7 @@ import type {
   UpdateMeRequest,
   WithdrawRequest,
 } from "@whenwe/types";
-import { apiPost, authDelete, authGet, authPatch, authPost, saveToken, clearToken } from "./api";
+import { apiPost, authDelete, authGet, authPatch, authPost, saveToken, clearToken, getToken } from "./api";
 
 export async function signup(email: string, password: string, nickname: string): Promise<AuthUser> {
   const body: SignupRequest = { email, password, nickname };
@@ -22,10 +22,11 @@ export async function login(email: string, password: string): Promise<LoginResul
 }
 
 export async function logout(): Promise<void> {
+  const account = getToken();
   try {
     await authPost<Record<string, never>>("/api/auth/logout", {});
   } finally {
-    clearToken();
+    if (account === getToken()) clearToken();
   }
 }
 

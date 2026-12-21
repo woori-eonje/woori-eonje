@@ -1,5 +1,13 @@
 import type { MeetingDetail } from "@whenwe/types";
 
+export function meetingFieldsChanged(before: MeetingDetail, after: MeetingDetail) {
+  return before.title !== after.title || before.description !== after.description ||
+    before.responseDeadline !== after.responseDeadline || before.category !== after.category ||
+    before.startDate !== after.startDate || before.endDate !== after.endDate ||
+    before.availableStartTime !== after.availableStartTime || before.availableEndTime !== after.availableEndTime ||
+    before.durationHours !== after.durationHours;
+}
+
 const channelName = (id: number) => `whenwe:participants:${id}`;
 
 // 참여자 이름, 응답, 토큰을 다른 탭에 전달하지 않는다.
@@ -43,6 +51,7 @@ export function watchParticipants(
         if (latest.respondedCount !== meeting.respondedCount ||
             latest.participantCount !== meeting.participantCount ||
             latest.inviteUrl !== meeting.inviteUrl ||
+            meetingFieldsChanged(meeting, latest) ||
             (latest.status !== meeting.status && (latest.status === "CONFIRMED" || latest.status === "CLOSED"))) {
           invalidate();
         }

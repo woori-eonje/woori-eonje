@@ -68,6 +68,8 @@ export default function SettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const account = useRef<string | null>(null);
   const verifyAccount = () => {
     if (account.current && getToken() === account.current) return true;
@@ -84,7 +86,10 @@ export default function SettingsPage() {
     let active = true;
     getMe().then((me) => {
       if (active && verifyAccount()) setUser(me);
-    }).catch(() => { if (active) router.replace("/login?redirect=/settings"); });
+    }).catch((e) => {
+      if (!active || (e instanceof ApiError && e.code === "UNAUTHENTICATED")) return;
+      if (verifyAccount()) setLoadError(getApiErrorMessage(e, "계정 정보를 불러오지 못했어요."));
+    });
     window.addEventListener("storage", verifyAccount);
     window.addEventListener("pageshow", verifyAccount);
     return () => {
@@ -92,7 +97,7 @@ export default function SettingsPage() {
       window.removeEventListener("storage", verifyAccount);
       window.removeEventListener("pageshow", verifyAccount);
     };
-  }, [router]);
+  }, [router, attempt]);
 
   const handleWithdraw = async () => {
     if (!password || !confirmed || deleting || !verifyAccount()) return;
@@ -117,7 +122,16 @@ export default function SettingsPage() {
       <main className="scroll" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
         <section className="card tight">
           <div className="t-cap" style={{ fontWeight: 800, marginBottom: 8 }}>내 계정</div>
-          <div className="t-body2" style={{ overflowWrap: "anywhere" }}>{user?.email ?? "불러오는 중…"}</div>
+          {loadError ? (
+            <div role="alert">
+              <p className="t-body2">{loadError}</p>
+              <Button outline onClick={() => {
+                if (!verifyAccount()) return;
+                setLoadError(null);
+                setAttempt(value => value + 1);
+              }}>다시 시도</Button>
+            </div>
+          ) : <div className="t-body2" style={{ overflowWrap: "anywhere" }}>{user?.email ?? "불러오는 중…"}</div>}
           {user && <NicknameForm user={user} onSaved={setUser} verifyAccount={verifyAccount} />}
         </section>
 
@@ -141,7 +155,7 @@ export default function SettingsPage() {
             <span className="t-body2">삭제되는 내용을 확인했으며 탈퇴에 동의합니다.</span>
           </label>
           {error && <p role="alert" className="t-cap" style={{ color: "var(--color-error)", marginTop: 12, fontWeight: 700 }}>{error}</p>}
-          <Button block danger disabled={!password || !confirmed || deleting} onClick={handleWithdraw} style={{ marginTop: 18 }}>
+          <Button block danger disabled={!user || !password || !confirmed || deleting} onClick={handleWithdraw} style={{ marginTop: 18 }}>
             {deleting ? "탈퇴 처리 중…" : "회원 탈퇴"}
           </Button>
         </section>

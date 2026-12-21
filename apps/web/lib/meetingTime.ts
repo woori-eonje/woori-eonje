@@ -34,3 +34,8 @@ export function timeRangeError(start: string, end: string, duration: number) {
   if (!(hours >= duration)) return `같은 날 안에서 ${duration}시간 이상 이어지는 시간대를 골라주세요.`;
   return null;
 }
+
+// API는 후보를 다시 만들 때 슬롯 ID를 새로 발급한다. 정렬된 날짜별 슬롯을 비교한다.
+export function slotIds(days: { slots: { slotId: number }[] }[]) {
+  return days.flatMap(day => day.slots.map(slot => slot.slotId)).join(",");
+}

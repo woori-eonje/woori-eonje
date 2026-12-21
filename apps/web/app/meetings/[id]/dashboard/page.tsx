@@ -1167,18 +1167,15 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   const searchParams = useSearchParams();
   const mid = Number(id);
   const [tab, setTab] = useState<Tab>(() => searchParams.get("tab") === "recommendations" ? "recommendations" : "aggregate");
-  // 참여자 변경 시 이전 요청과 확정 창을 함께 폐기하되, 사용자가 보고 있던 탭은 유지한다.
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
-  return <Dashboard key={`${mid}:${revision}`} mid={mid} tab={tab} setTab={setTab} refresh={refresh} />;
+  return <Dashboard key={mid} mid={mid} tab={tab} setTab={setTab} />;
 }
 
-function Dashboard({ mid, tab, setTab, refresh }: {
+function Dashboard({ mid, tab, setTab }: {
   mid: number;
   tab: Tab;
   setTab: (tab: Tab) => void;
-  refresh: () => void;
 }) {
+  const [revision, setRevision] = useState(0);
   const router = useRouter();
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
@@ -1212,9 +1209,14 @@ function Dashboard({ mid, tab, setTab, refresh }: {
     };
   }, [meeting]);
 
+  const meetingRequest = useRef(0);
   const fetchMeeting = useCallback(() => {
+    const request = ++meetingRequest.current;
     getMeeting(mid)
       .then((data) => {
+        if (request !== meetingRequest.current) return;
+        setMeetingError(null);
+        setCheckFailed(false);
         if (data.status === "CONFIRMED") {
           router.replace(`/meetings/${mid}/confirmed`);
           return;
@@ -1222,6 +1224,7 @@ function Dashboard({ mid, tab, setTab, refresh }: {
         setMeeting(data);
       })
       .catch((e: unknown) => {
+        if (request !== meetingRequest.current) return;
         if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
           router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
           return;
@@ -1249,10 +1252,12 @@ function Dashboard({ mid, tab, setTab, refresh }: {
   }, [fetchRecommendations]);
 
   // 조회만(상태 setter 는 .then/.catch 안 — effect 에서 동기 setState 회피).
+  const aggregateRequest = useRef(0);
   const fetchAggregate = useCallback(() => {
+    const request = ++aggregateRequest.current;
     getAggregate(mid)
-      .then((res) => setAgg(res.slots))
-      .catch(() => setAggError(true));
+      .then((res) => { if (request === aggregateRequest.current) setAgg(res.slots); })
+      .catch(() => { if (request === aggregateRequest.current) setAggError(true); });
   }, [mid]);
 
   // 재시도·수정 후: 로딩 상태로 되돌린 뒤 다시 조회.
@@ -1285,6 +1290,14 @@ function Dashboard({ mid, tab, setTab, refresh }: {
     loadRecommendations();
     loadVoteDetails();
   }, [loadRecommendations, loadVoteDetails]);
+
+  // 인원 변경 시 추천 선택과 확정 창만 초기화하고 모임 수정창은 유지한다.
+  const refresh = useCallback(() => {
+    setRevision(value => value + 1);
+    fetchMeeting();
+    loadAggregate();
+    refreshRecommendations();
+  }, [fetchMeeting, loadAggregate, refreshRecommendations]);
 
   useEffect(() => {
     return watchParticipants(mid, meeting, () => getMeeting(mid), refresh, setCheckFailed);
@@ -1324,7 +1337,7 @@ function Dashboard({ mid, tab, setTab, refresh }: {
         {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
           <MeetingHero
             meeting={meeting}
-            onUpdated={(m) => { setMeeting(m); loadAggregate(); refreshRecommendations(); }}
+            onUpdated={(m) => { meetingRequest.current++; setMeeting(m); setMeetingError(null); loadAggregate(); refreshRecommendations(); }}
           />
           {checkFailed && (
             <div role="alert" className="card tight">
@@ -1335,9 +1348,9 @@ function Dashboard({ mid, tab, setTab, refresh }: {
           <PageTabs tab={tab} setTab={setTab} />
 
           {tab === "aggregate"
-            ? <AggregateTab slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
+            ? <AggregateTab key={revision} slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
             : (
-                <RecommendationsTab
+                <RecommendationsTab key={revision}
                   recs={recs}
                   meeting={meeting}
                   meetingId={mid}
