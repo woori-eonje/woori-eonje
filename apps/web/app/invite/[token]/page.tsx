@@ -8,6 +8,8 @@ import { Logo } from "@/components/primitives";
 import { ApiError } from "@/lib/api";
 import { fetchInvite, toInviteVM } from "@/lib/invite";
 import type { InvitePublic } from "@whenwe/types";
+import { InviteProgress, WaitingScreen } from "./InviteStatus";
+import { CalendarDownload } from "./CalendarDownload";
 import { InviteJoinView } from "./InviteJoinView";
 
 function InfoScreen({ title, body }: { title: string; body: string }) {
@@ -35,7 +37,7 @@ function fmtConfirmed(startIso: string, endIso: string): string {
   return `${start} – ${end}`;
 }
 
-function ConfirmedScreen({ dto }: { dto: InvitePublic }) {
+function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
   const dateRange = toInviteVM(dto).periodLabel;
   const confirmedLabel =
     dto.confirmedStartAt && dto.confirmedEndAt
@@ -58,6 +60,7 @@ function ConfirmedScreen({ dto }: { dto: InvitePublic }) {
             일정 확정됨
           </div>
           <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.03em" }}>{dto.title}</div>
+          <InviteProgress invite={dto} />
           {dto.description && <p className="t-body2">{dto.description}</p>}
         </div>
 
@@ -91,6 +94,7 @@ function ConfirmedScreen({ dto }: { dto: InvitePublic }) {
             <div style={{ fontSize: 17, fontWeight: 800, color: "var(--color-text)", letterSpacing: "-0.025em", lineHeight: 1.4 }}>
               {confirmedLabel}
             </div>
+            <CalendarDownload token={token} meetingId={dto.meetingId} />
           </div>
         ) : (
           <div style={{
@@ -132,19 +136,17 @@ export default async function InviteJoinPage({ params }: { params: Promise<{ tok
   }
 
   if (dto.status === "CONFIRMED") {
-    return <ConfirmedScreen dto={dto} />;
+    return <ConfirmedScreen dto={dto} token={token} />;
   }
 
   if (dto.status === "CLOSED") {
     return <InfoScreen title="종료된 모임이에요" body="이 모임은 이미 종료됐어요." />;
   }
 
-  if (dto.status === "READY_TO_CONFIRM") {
-    return <InfoScreen
-      title="응답 수집이 마감됐어요"
-      body="모임장이 최적의 시간을 검토하고 있어요. 확정되면 모임장에게 연락해 주세요."
-    />;
+  const vm = toInviteVM(dto);
+  if (dto.status !== "COLLECTING" || Date.parse(dto.responseDeadline) <= new Date().getTime()) {
+    return <WaitingScreen vm={vm} />;
   }
 
-  return <InviteJoinView token={token} vm={toInviteVM(dto)} />;
+  return <InviteJoinView key={`${token}:${vm.responseDeadline}`} token={token} vm={vm} />;
 }

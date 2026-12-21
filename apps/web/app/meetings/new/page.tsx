@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { addDays, startOfDay } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { Clock, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { TopBar, Button } from "@/components/primitives";
+import { HourSelect } from "@/components/meeting/HourSelect";
 import { DeadlineTime } from "@/components/meeting/DeadlineTime";
-import { deadlineError, deadlineISO, firstCandidate, toYMD } from "@/lib/meetingTime";
+import { deadlineError, deadlineISO, firstCandidate, timeRangeError, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Users, BookOpen, Briefcase, Copy, Share } from "@/components/icons";
 import { createMeeting } from "@/lib/meetings";
@@ -195,14 +197,17 @@ export default function WizardPage() {
   const timeRange = data.range === "custom"
     ? { s: data.customStart, e: data.customEnd }
     : (RANGE_TIME[data.range] ?? RANGE_TIME.evening);
-  const customHours = parseInt(data.customEnd, 10) - parseInt(data.customStart, 10);
-  const invalidTime = data.range === "custom" && !(customHours >= Math.max(1, data.duration));
-
+  const rangeError = data.range === "custom"
+    ? timeRangeError(data.customStart, data.customEnd, Math.max(1, data.duration))
+    : null;
+  const invalidTime = !!rangeError;
   const timeError = first && data.due && !invalidTime
     ? deadlineError(deadline, first, timeRange.s, new Date().getTime()) : null;
 
+  const account = useRef<string | null>(null);
   useEffect(() => {
-    if (!getToken()) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
+    account.current = getToken();
+    if (!account.current) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
   }, [router]);
 
   const set = (patch: Partial<WizardData>) => {
@@ -229,6 +234,10 @@ export default function WizardPage() {
   const handleNext = async () => {
     if (step !== 3) { setStep((s) => Math.min(s + 1, STEPS.length)); return; }
     if (creating || meetingId !== null || invalidTime) return;
+    if (!account.current || account.current !== getToken()) {
+      window.location.replace("/meetings");
+      return;
+    }
     if (!first || !data.due) return;
     const issue = deadlineError(deadline, first, timeRange.s);
     if (issue) {
@@ -491,7 +500,7 @@ export default function WizardPage() {
               </div>
             </Section>
 
-            <Section q="선택 가능한 시간대" sub>
+            <Section q="선택 가능한 시간대 (1시간 단위)" sub>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {TIME_RANGES.map((t) => (
                   <OptionCard key={t.id}
@@ -504,34 +513,12 @@ export default function WizardPage() {
                   <div style={{ display: "flex", gap: 10, alignItems: "center", paddingLeft: 4 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
                       <label htmlFor="custom-start" style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>시작</label>
-                      <input
-                        id="custom-start"
-                        className="input"
-                        type="time"
-                        step="3600"
-                        value={data.customStart}
-                        onChange={(e) => {
-                          const [h] = e.target.value.split(":");
-                          set({ customStart: h ? `${h}:00` : "" });
-                        }}
-                        style={{ fontSize: 14 }}
-                      />
+                      <HourSelect id="custom-start" label="시작 시간" value={data.customStart} onChange={time => set({ customStart: time })} />
                     </div>
                     <span style={{ fontSize: 14, color: "var(--color-text-muted)", paddingTop: 20 }}>–</span>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
                       <label htmlFor="custom-end" style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>종료</label>
-                      <input
-                        id="custom-end"
-                        className="input"
-                        type="time"
-                        step="3600"
-                        value={data.customEnd}
-                        onChange={(e) => {
-                          const [h] = e.target.value.split(":");
-                          set({ customEnd: h ? `${h}:00` : "" });
-                        }}
-                        style={{ fontSize: 14 }}
-                      />
+                      <HourSelect id="custom-end" label="종료 시간" value={data.customEnd} onChange={time => set({ customEnd: time })} />
                     </div>
                   </div>
                 )}
@@ -544,7 +531,7 @@ export default function WizardPage() {
           <div className="bottom-bar">
             {!sameDay && timeError && <p role="alert" className="t-cap">{timeError} 이전 단계에서 마감일을 다시 골라주세요.</p>}
             {createError && !timeError && <p role="alert" style={{ fontSize: 13, color: "var(--color-error)", textAlign: "center", margin: 0 }}>{createError}</p>}
-            {invalidTime && <p role="alert" className="t-cap">같은 날 안에서 {data.duration || 1}시간 이상 이어지는 시간대를 골라주세요.</p>}
+            {invalidTime && <p role="alert" className="t-cap">{rangeError}</p>}
             <Button block primary disabled={!data.duration || !data.range || invalidTime || !!timeError || creating} onClick={handleNext}>
               {creating ? "생성 중…" : "모임 만들기"}
             </Button>
@@ -590,7 +577,7 @@ export default function WizardPage() {
                 padding: "12px 14px", fontSize: 13, lineHeight: 1.6, letterSpacing: "-0.01em",
                 color: "var(--color-primary)",
               }}>
-                링크를 받은 사람은 누구나 참여할 수 있어요. 단톡방에 바로 붙여넣으면 돼요.
+                {inviteSharingNotice}
               </div>
             </Section>
 

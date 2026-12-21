@@ -9,7 +9,6 @@ import { MeetingEditModal } from "./MeetingEditModal";
 import type { MeetingDetail } from "@whenwe/types";
 
 // 모임장 관리 액션(수정/삭제). 대시보드(데스크톱)·status(모바일) 공용.
-// 삭제는 언제든. 수정은 수집 중(COLLECTING) + 응답자 0명일 때만(백엔드 정책과 동일).
 export function MeetingActions({
   meeting,
   onUpdated,
@@ -23,11 +22,8 @@ export function MeetingActions({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const editable = meeting.status === "COLLECTING" && meeting.respondedCount === 0;
-
-  const editReason = meeting.status !== "COLLECTING"
-    ? "응답 수집 중에만 모임을 수정할 수 있어요."
-    : "이미 응답이 있어 모임 정보와 마감일을 수정할 수 없어요.";
+  const editable = meeting.status === "COLLECTING" && Date.parse(meeting.responseDeadline) > new Date().getTime();
+  const editReason = "응답 수집 중에만 모임을 수정할 수 있어요.";
 
   const handleDelete = async () => {
     setDeleting(true);

@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { TopBar, Button } from "@/components/primitives";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
 import { loadParticipant, type StoredParticipant } from "@/lib/participant";
+import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { fetchMyPicks, fetchSlots } from "@/lib/availability";
 import { getApiErrorMessage } from "@/lib/errors";
+import { ForgetGuestButton } from "../ForgetGuestButton";
 import type { SlotState } from "@/types/meeting";
 
 export default function SubmittedPage({ params }: { params: Promise<{ token: string }> }) {
@@ -16,7 +18,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   const [vm, setVm] = useState<InviteVM | null>(null);
   const [respondent, setRespondent] = useState<StoredParticipant | null>(null);
   const [totalSlots, setTotalSlots] = useState(0);
-  const verifyParticipant = useParticipantGuard(token, respondent);
+  const verifyParticipant = useParticipantGuard(token, respondent, vm?.meetingId);
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -51,6 +53,8 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
     fetchSummary();
   }, [fetchSummary]);
 
+  useInviteDeadline(vm ? Date.parse(vm.responseDeadline) : undefined, fetchSummary);
+
   const summary = useMemo(() => {
     let ok = 0, m = 0, x = 0;
     Object.values(picks).forEach((s) => {
@@ -62,7 +66,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   }, [picks]);
 
   const answered = summary.ok + summary.m + summary.x;
-  if (!vm || !respondent || answered === 0) {
+  if (loadError || !vm || !respondent || answered === 0) {
     return (
       <div className="screen white">
         <div className="scroll center col" style={{ padding: 24 }}>
@@ -84,13 +88,13 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
     <div className="screen">
       <TopBar title={vm.title} />
 
-      <div style={{
+      <div className="scroll" style={{
         padding: "16px 20px",
         display: "flex", flexDirection: "column", gap: 18,
         alignItems: "center", textAlign: "center", flex: 1,
       }}>
         {/* Illustration */}
-        <div style={{ marginTop: 20, position: "relative", width: 220, height: 160 }}>
+        <div style={{ marginTop: 20, position: "relative", width: 220, height: 160, flexShrink: 0 }}>
           {/* Forest half-dome with smile */}
           <svg width="120" height="86" viewBox="0 0 64 48" style={{ position: "absolute", top: 30, left: 50 }} aria-hidden="true">
             <path d="M0 48 Q0 0 32 0 Q64 0 64 48 Z" fill="#1A9562" />
@@ -110,7 +114,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
 
         <h2 className="t-h1" style={{ marginTop: 4 }}>응답을 보냈어요</h2>
         <p className="t-body" style={{ color: "var(--color-text-2)", maxWidth: 280 }}>
-          응답 마감 전까지 이 링크에서 수정할 수 있어요. 확정 일정은 모임장에게 확인해 주세요.
+          마감 전까지 응답을 수정할 수 있어요. 확정된 일정도 이 초대 링크에서 확인해 주세요.
           {respondent.editToken !== null && (
             <span style={{ display: "block", marginTop: 8 }}>다른 기기에서 수정하려면 닉네임과 참여 PIN을 기억해 주세요.</span>
           )}
@@ -130,6 +134,13 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
           <div className="t-body2">미응답 {totalSlots - answered}개</div>
           <div className="t-cap">응답 마감 {vm.deadlineLabel}</div>
         </div>
+        {respondent.editToken !== null && (
+          <div>
+            <ForgetGuestButton token={token} meetingId={vm.meetingId} participant={respondent}
+              onForgot={() => router.replace(`/invite/${token}`)} />
+            <p className="t-cap">이 기기에서 정보를 지워도 제출한 응답은 그대로 남아요.</p>
+          </div>
+        )}
       </div>
 
       <div className="bottom-bar">

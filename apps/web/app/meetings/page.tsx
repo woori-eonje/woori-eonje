@@ -39,7 +39,7 @@ const FILTER: Record<TabKey, Meeting["status"][]> = {
 };
 
 function toMeeting(s: MeetingSummary): Meeting {
-  const deadlineLabel = formatInTimeZone(s.responseDeadline, "Asia/Seoul", "M.d");
+  const deadlineLabel = formatInTimeZone(s.responseDeadline, "Asia/Seoul", "M.d HH:mm");
   const dateRange = [s.startDate, s.endDate].map((day) => day.slice(5).replace("-", ".")).join(" — ");
 
   return {
@@ -62,8 +62,8 @@ function EmptyMeetings({ tab, role }: { tab: TabKey; role: RoleKey }) {
   if (role === "PARTICIPANT") {
     return (
       <div style={{ padding: "48px 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center" }}>
-        <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.02em", color: "var(--color-text)" }}>참여한 모임이 없어요</div>
-        <div className="t-body2">초대 링크로 로그인해서 참여하면 여기에 모여요.</div>
+        <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.02em", color: "var(--color-text)" }}>{TABS.find(item => item.key === tab)?.label} 탭에 참여한 모임이 없어요</div>
+        <div className="t-body2">다른 탭도 확인해 보세요. 로그인하고 참여한 모임이 여기에 표시돼요.</div>
       </div>
     );
   }
@@ -102,6 +102,7 @@ export default function MyMeetingsPage() {
   const [roleTab, setRoleTab] = useState<RoleKey>("ORGANIZER");
   const [tab, setTab] = useState<TabKey>("active");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,10 +131,35 @@ export default function MyMeetingsPage() {
       .finally(() => setLoading(false));
   }, [router]);
 
+  useEffect(() => {
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      const current = Date.now();
+      setNow(current);
+      const remaining = meetings.filter(m => m.status === "COLLECTING")
+        .map(m => Date.parse(m.responseDeadline ?? "") - current).filter(ms => ms > 0);
+      if (remaining.length) timer = window.setTimeout(check, Math.min(86_400_000, ...remaining));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", check);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [meetings]);
+
   // 어느 상태 버킷에도 속하지 않는 status(예: 미사용 DRAFT, 향후 추가 enum)는
   // '진행 중' 탭으로 흡수해 목록에서 조용히 사라지지 않게 한다.
   const KNOWN_STATUSES = new Set(Object.values(FILTER).flat());
-  const filtered = meetings.filter((m) => {
+  const filtered = meetings.map((m): Meeting =>
+    m.status === "COLLECTING" && Date.parse(m.responseDeadline ?? "") <= now
+      ? { ...m, status: "READY_TO_CONFIRM" } : m
+  ).filter((m) => {
     if ((m.role ?? "ORGANIZER") !== roleTab) return false;
     if (FILTER[tab].includes(m.status)) return true;
     return tab === "active" && !KNOWN_STATUSES.has(m.status);

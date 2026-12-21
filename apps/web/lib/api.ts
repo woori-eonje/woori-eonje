@@ -11,6 +11,7 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly status: number,
+    public readonly retryAt?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -42,6 +43,7 @@ export function clearToken(): void {
 
 // ── 공통 fetch ──────────────────────────────────────────────────
 async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const authorization = new Headers(init.headers).get("Authorization");
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, { cache: "no-store", ...init });
@@ -50,11 +52,15 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   }
 
   const body = (await res.json().catch(() => null)) as ApiResponse<T> | null;
+  // 이전 계정의 늦은 응답(특히 401)이 새 세션을 덮어쓰거나 로그아웃시키지 않도록 한다.
+  if (authorization && authorization !== `Bearer ${getToken()}`) {
+    throw new ApiError("ACCOUNT_CHANGED", "로그인한 계정이 바뀌었어요.", 409);
+  }
   if (!body) {
     throw new ApiError("BAD_RESPONSE", "서버 응답을 해석할 수 없어요.", res.status);
   }
   if (!body.success) {
-    const err = new ApiError(body.error.code, body.error.message, res.status);
+    const err = new ApiError(body.error.code, body.error.message, res.status, body.error.retryAt);
     if (err.code === "UNAUTHENTICATED" && typeof window !== "undefined") {
       clearToken();
       window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;

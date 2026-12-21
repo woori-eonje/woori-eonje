@@ -27,3 +27,15 @@ export function deadlineError(deadline: string, first: Date, startTime: string, 
 export function canConfirm(startAt: string, now = Date.now()) {
   return Date.parse(startAt) > now;
 }
+
+export function timeRangeError(start: string, end: string, duration: number) {
+  const hours = parseInt(end, 10) - parseInt(start, 10);
+  if (hours < 0) return "자정을 넘는 시간대는 아직 지원하지 않아요. 같은 날 안에서 시작과 종료 시간을 선택해 주세요.";
+  if (!(hours >= duration)) return `같은 날 안에서 ${duration}시간 이상 이어지는 시간대를 골라주세요.`;
+  return null;
+}
+
+// API는 후보를 다시 만들 때 슬롯 ID를 새로 발급한다. 정렬된 날짜별 슬롯을 비교한다.
+export function slotIds(days: { slots: { slotId: number }[] }[]) {
+  return days.flatMap(day => day.slots.map(slot => slot.slotId)).join(",");
+}

@@ -1,8 +1,8 @@
 import { ApiError } from "./api";
 
 const ERROR_MESSAGES: Record<string, string> = {
-  RESPONSE_ALREADY_EXISTS: "이미 제출된 응답이 있어 모임을 수정할 수 없어요.",
-  INVITE_TOKEN_EXPIRED: "응답이 마감되어 초대 링크가 만료됐어요.",
+  RESPONSE_ALREADY_EXISTS: "응답이 등록됐어요. 새로고침 후 모임명, 설명, 마감만 수정할 수 있어요.",
+  INVITE_TOKEN_EXPIRED: "응답이 마감되어 더 이상 참여할 수 없어요.",
   INVITE_TOKEN_INVALID: "유효하지 않은 초대 링크예요.",
   AVAILABILITY_REQUIRED: "시간을 하나 이상 선택해 주세요.",
   PARTICIPANT_LOGIN_RATE_LIMITED: "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.",
