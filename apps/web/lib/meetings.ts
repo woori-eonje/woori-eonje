@@ -8,6 +8,7 @@ import type {
   ConfirmResult,
   AggregateResponse,
   UpdateMeetingRequest,
+  UpdateMeetingInfoRequest,
   ParticipantsResponse,
   Participant,
   VoteDetailsResponse,
@@ -36,6 +37,10 @@ export function getAggregate(meetingId: number): Promise<AggregateResponse> {
 
 export function getVoteDetails(meetingId: number): Promise<VoteDetailsResponse> {
   return authGet<VoteDetailsResponse>(`/api/meetings/${meetingId}/vote-details`);
+}
+
+export function updateMeetingInfo(meetingId: number, body: UpdateMeetingInfoRequest) {
+  return authPatch<MeetingDetail>(`/api/meetings/${meetingId}/info`, body);
 }
 
 export function updateMeeting(

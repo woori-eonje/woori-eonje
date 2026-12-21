@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { StatusPill } from "@/components/primitives";
 import { Calendar, Users, ChevronRight } from "@/components/icons";
 import type { Meeting } from "@/types/meeting";
@@ -19,11 +19,8 @@ function resolveHref(meeting: Meeting): string {
 }
 
 export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
-  const router = useRouter();
-
-  return (
+  const content = (
     <div
-      onClick={interactive ? () => router.push(resolveHref(meeting)) : undefined}
       style={{
         background: "var(--color-surface)",
         border: "1px solid var(--color-line)",
@@ -80,9 +77,17 @@ export function MeetingCard({ meeting, interactive = true }: MeetingCardProps) {
             display: "flex", alignItems: "center", justifyContent: "space-between",
           }}>
             {interactive && meeting.responseCount ? "응답이 마감됐어요. 추천 시간을 확인해 보세요." : "응답이 마감됐어요."}
-            <ChevronRight size={16} color="var(--color-maybe-text)" />
+            {interactive && <ChevronRight size={16} color="var(--color-maybe-text)" />}
           </div>
+        )}
+        {!interactive && meeting.status === "CONFIRMED" && (
+          <p className="t-cap">확정 시간은 모임장이 공유한 초대 링크에서 확인해 주세요.</p>
         )}
     </div>
   );
+  return interactive ? (
+    <Link href={resolveHref(meeting)} style={{ display: "block", textDecoration: "none", color: "inherit", borderRadius: 20 }}>
+      {content}
+    </Link>
+  ) : content;
 }

@@ -3,17 +3,20 @@
 import { useState, useMemo, useEffect, use, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { persistDraft, restoreDraft, type DraftSource } from "@/components/time-select/draft";
+import { comparePicks, copyDay, type CopyScope, type Picks } from "@/components/time-select/picks";
 import { TopBar, Button } from "@/components/primitives";
 import { DateTab } from "@/components/time-select/DateTab";
 import { TimeSlot } from "@/components/time-select/TimeSlot";
 import { ModeToggle } from "@/components/time-select/ModeToggle";
 import type { SlotState } from "@/types/meeting";
+import { slotIds } from "@/lib/meetingTime";
 import { ApiError } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
-import { loadParticipant, type StoredParticipant } from "@/lib/participant";
+import { draftKey, loadParticipant, type StoredParticipant } from "@/lib/participant";
 import {
   fetchSlots,
   fetchMyPicks,
@@ -28,7 +31,7 @@ const MODE_LABEL: Record<SlotState, string> = {
   unavail: "불가",
 };
 
-type CopyScope = "copy-all" | "copy-weekdays" | "copy-weekends";
+
 
 export default function TimeSelectPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
@@ -41,9 +44,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [mode, setMode] = useState<SlotState>("available");
   const [copyScope, setCopyScope] = useState<CopyScope>("copy-all");
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
+  const [overwrite, setOverwrite] = useState(false);
+  const [latest, setLatest] = useState<Picks | null>(null);
+  const [slotsChanged, setSlotsChanged] = useState(false);
+  const [otherSave, setOtherSave] = useState(false);
   const [draftSource, setDraftSource] = useState<DraftSource | null>(null);
   const [restored, setRestored] = useState(false);
-  const verifyParticipant = useParticipantGuard(token, participant);
+  const verifyParticipant = useParticipantGuard(token, participant, vm?.meetingId);
   const dateStrip = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -59,7 +66,15 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   } | null>(null);
   const suppressClickRef = useRef(false);
 
-  const load = useCallback(async () => {
+  const channelName = vm && participant ? `whenwe:availability:${vm.meetingId}:${participant.participantId}` : null;
+  useEffect(() => {
+    if (!channelName || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(channelName);
+    channel.onmessage = () => setOtherSave(true);
+    return () => channel.close();
+  }, [channelName]);
+
+  const load = useCallback(async (discardDraft = false) => {
     const p = loadParticipant(token);
     if (!p) {
       // 등록 안 한 브라우저면 초대 진입으로 되돌림
@@ -88,10 +103,14 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       ]);
       if (!verifyParticipant(p)) return;
       const source = {
-        key: `whenwe:draft:${invite.meetingId}:${p.participantId}`,
+        key: draftKey(invite.meetingId, p.participantId),
         saved: myPicks,
       };
-      const initialPicks = restoreDraft(source, dayGroups);
+      // 새 후보를 직접 불러온 경우에만 임시 선택을 초기화한다. 조회 실패 시에는 보존한다.
+      const initialPicks = discardDraft ? myPicks : restoreDraft(source, dayGroups);
+      setSlotsChanged(false);
+      setLatest(null);
+      setOtherSave(false);
       setDraftSource(source);
       setRestored(initialPicks !== myPicks);
       setParticipant(p);
@@ -127,23 +146,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (!vm || closed) return;
-    // 긴 조율 기간에도 브라우저 타이머의 최대 지연 시간을 넘기지 않는다.
-    let timer: number;
-    const checkDeadline = () => {
-      window.clearTimeout(timer);
-      const remaining = vm.deadlineMs - Date.now();
-      if (remaining <= 0) setClosed(true);
-      else timer = window.setTimeout(checkDeadline, Math.min(remaining, 86_400_000));
-    };
-    checkDeadline();
-    document.addEventListener("visibilitychange", checkDeadline);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", checkDeadline);
-    };
-  }, [vm, closed]);
+  // 모임장이 마감을 연장했을 수 있어 기존 마감 시점에 다시 조회한다.
+  useInviteDeadline(loading || closed || submitting || loadError ? undefined : vm?.deadlineMs, () => {
+    void load();
+  });
 
   // 참여자는 1시간 슬롯 단위로 응답하고, 백엔드가 소요시간만큼 연속 가능한 구간을 계산한다.
   const summary = useMemo(() => {
@@ -257,48 +263,77 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const onQuick = (
     kind: "reset" | "clear-day" | "fill-day" | CopyScope,
   ) => {
-    if (kind === "reset" && !window.confirm("모든 날짜의 선택을 지울까요?")) return;
-    setPicks((prev) => {
-      if (kind === "reset") return {};
-      const next = { ...prev };
-      if (kind === "clear-day") {
-        activeDay?.slots.forEach((slot) => delete next[slot.slotId]);
-        return next;
+    if (!activeDay) return;
+    if (kind === "reset") {
+      if (window.confirm("모든 날짜의 선택을 지울까요?")) setPicks({});
+      return;
+    }
+    if (kind === "clear-day" || kind === "fill-day") {
+      const next = { ...picks };
+      for (const { slotId } of activeDay.slots) {
+        if (kind === "clear-day") delete next[slotId];
+        else next[slotId] = mode;
       }
-      if (kind.startsWith("copy-")) {
-        const pattern = new Map(
-          activeDay?.slots.map((slot) => [slot.timeLabel, prev[slot.slotId]]) ?? [],
-        );
-        days
-          .filter((day) => {
-            if (day.dateKey === activeDate) return false;
-            if (kind === "copy-weekdays") return !day.weekend;
-            if (kind === "copy-weekends") return day.weekend;
-            return true;
-          })
-          .forEach((day) => day.slots.forEach((slot) => {
-            const state = pattern.get(slot.timeLabel);
-            if (state) next[slot.slotId] = state;
-            else delete next[slot.slotId];
-          }));
-        return next;
-      }
-      activeDay?.slots.forEach((slot) => (next[slot.slotId] = mode));
-      return next;
-    });
+      setPicks(next);
+      return;
+    }
+    const { next, changed, removed } = copyDay(days, activeDay, picks, kind, overwrite);
+    if ((changed || removed) && !window.confirm(`기존 응답 ${changed}칸이 바뀌고 ${removed}칸이 지워져요. 적용할까요?`)) return;
+    setPicks(next);
+  };
+
+  const comparison = latest && draftSource ? comparePicks(draftSource.saved, picks, latest) : null;
+  const resolveChanges = (selection: Picks) => {
+    if (!latest || !draftSource) return;
+    setDraftSource({ ...draftSource, saved: latest });
+    setPicks(selection);
+    setLatest(null);
+    setOtherSave(false);
+    setRestored(false);
   };
 
   const handleSubmit = async () => {
-    if (summary.total === 0 || submitting || !vm || !participant) return;
+    if (summary.total === 0 || submitting || !vm || !participant || !draftSource || !channelName || latest || slotsChanged) return;
     if (!verifyParticipant(participant)) return;
     if (closed || Date.now() >= vm.deadlineMs) {
-      setClosed(true);
+      void load();
       return;
     }
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await submitAvailability(vm.meetingId, participant.editToken, participant.participantId, picks);
+      const save = async () => {
+        if (!verifyParticipant(participant)) return false;
+        const [current, currentDays] = await Promise.all([
+          fetchMyPicks(vm.meetingId, participant.editToken, participant.participantId),
+          fetchSlots(vm.meetingId),
+        ]);
+        if (!verifyParticipant(participant)) return false;
+        if (Date.now() >= vm.deadlineMs) {
+          void load();
+          return false;
+        }
+        if (slotIds(currentDays) !== slotIds(days)) {
+          setSlotsChanged(true);
+          return false;
+        }
+        if (comparePicks(draftSource.saved, picks, current).remoteChanges.length) {
+          setLatest(current);
+          return false;
+        }
+        await submitAvailability(vm.meetingId, participant.editToken, participant.participantId, picks);
+        return true;
+      };
+      const saved = navigator.locks ? await navigator.locks.request(channelName, save) : await save();
+      if (!saved) {
+        setSubmitting(false);
+        return;
+      }
+      if (typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel(channelName);
+        channel.postMessage("saved");
+        channel.close();
+      }
       if (draftSource) {
         try {
           sessionStorage.removeItem(draftSource.key);
@@ -316,6 +351,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       if (e instanceof ApiError && e.code === "RESPONSE_DEADLINE_PASSED") {
         setClosed(true);
         return;
+      }
+      if (e instanceof ApiError && e.code === "MEETING_NOT_FOUND") {
+        const currentDays = await fetchSlots(vm.meetingId).catch(() => null);
+        if (currentDays && slotIds(currentDays) !== slotIds(days)) {
+          setSlotsChanged(true);
+          return;
+        }
       }
       setSubmitError(getApiErrorMessage(e, "제출에 실패했어요. 잠시 후 다시 시도해 주세요."));
     }
@@ -376,6 +418,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         <div className="t-body2" style={{ overflowWrap: "anywhere" }}>
           <b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}
         </div>
+        {otherSave && !latest && <p role="status" className="t-cap">다른 탭에서 응답을 저장했어요. 제출 전에 변경 내용을 확인할 수 있어요.</p>}
         {restored && <p role="status" className="t-cap">이 탭에 임시 저장된 선택을 불러왔어요.</p>}
       </div>
 
@@ -427,6 +470,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             <ModeToggle value={mode} onChange={setMode} />
           </div>
 
+          <details style={{ background: "var(--color-surface)", borderRadius: 16 }}>
+            <summary className="t-body2" style={{ padding: "10px 14px", fontWeight: 800, cursor: "pointer" }}>빠른 설정</summary>
           <div style={{
             display: "flex", flexDirection: "column", gap: 12,
             padding: 14, borderRadius: 16,
@@ -434,7 +479,6 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div>
-                <div className="t-body2" style={{ fontWeight: 800 }}>빠른 설정</div>
                 <div className="t-cap">현재 날짜를 먼저 완성한 뒤 다른 날짜에 복사하세요.</div>
               </div>
               <button
@@ -463,6 +507,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
               <label htmlFor="copy-scope" className="t-cap" style={{ fontWeight: 700 }}>현재 날짜 선택 일괄 적용</label>
+              <label className="t-cap">
+                <input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} /> 기존 응답 덮어쓰기
+              </label>
+              <p className="t-cap">{overwrite ? "현재 날짜의 빈칸도 복사돼요." : "다른 날짜의 빈칸만 채워요."}</p>
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8 }}>
                 <select
                   id="copy-scope"
@@ -482,7 +530,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             </div>
           </div>
 
-          <div className="divider" />
+          </details>
 
           <div
             className="slot-grid"
@@ -508,7 +556,27 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       )}
 
       {/* Sticky bottom CTA */}
-      <div className="bottom-bar">
+      <div className="bottom-bar" style={latest ? { maxHeight: "50dvh", overflowY: "auto" } : undefined}>
+        {slotsChanged && (
+          <div role="alert">
+            <p className="t-body2">후보 시간이 바뀌어 제출을 멈췄어요. 새로 불러오면 지금 선택한 내용은 초기화돼요.</p>
+            <Button outline onClick={() => void load(true)}>최신 후보 시간 불러오기</Button>
+          </div>
+        )}
+        {latest && comparison && (
+          <div role="alert" style={{ display: "grid", gap: 8 }}>
+            <strong className="t-body2">다른 곳에서 응답이 바뀌어 제출을 멈췄어요.</strong>
+            <div className="t-cap" style={{ maxHeight: "15dvh", overflowY: "auto" }}>
+              {days.flatMap(day => day.slots.filter(s => comparison.remoteChanges.includes(s.slotId)).map(({ slotId, timeLabel }) => (
+                <p key={slotId}>{day.label} {timeLabel} · 최신 {MODE_LABEL[latest[slotId]] ?? "미응답"}
+                  {comparison.conflicts.includes(slotId) && ` / 이 탭 ${MODE_LABEL[picks[slotId]] ?? "미응답"}`}</p>
+              )))}
+            </div>
+            <p className="t-cap">합치면 겹치는 칸은 이 탭의 선택을 사용해요. 결과를 확인하고 다시 제출해 주세요.</p>
+            <Button outline onClick={() => resolveChanges(comparison.combined)}>최신 응답과 내 변경 합치기</Button>
+            <button className="chip" onClick={() => resolveChanges(latest)}>이 탭의 변경을 버리고 최신 응답 사용</button>
+          </div>
+        )}
         {submitError && (
           <div role="alert" className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>{submitError}</div>
         )}
@@ -523,7 +591,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           <span>선택한 시간 <b>{summary.total}개</b></span>
           <span>가능 {summary.ok} · 애매 {summary.m} · 불가 {summary.x}</span>
         </div>
-        <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting}>
+        <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest || slotsChanged}>
           {submitting ? "제출 중…" : editing ? "수정 완료" : "제출하기"}
         </Button>
       </div>

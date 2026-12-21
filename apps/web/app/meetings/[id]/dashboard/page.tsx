@@ -2,6 +2,7 @@
 
 import { use, useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
@@ -9,6 +10,7 @@ import { Logo, Button, StatusPill } from "@/components/primitives";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
 import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, confirmMeeting, getAggregate, getVoteDetails, listParticipants, setParticipantRequired, deleteParticipant } from "@/lib/meetings";
+import { notifyParticipantDeletion, watchParticipants } from "@/lib/participantSync";
 import { canConfirm } from "@/lib/meetingTime";
 import { ApiError, getToken } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
@@ -185,10 +187,6 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
   const [copyError, setCopyError] = useState<string | null>(null);
   const handleCopy = async () => {
     if (!meeting?.inviteUrl) return;
-    if (Date.parse(meeting.responseDeadline) <= Date.now()) {
-      setCopyError("응답 마감 시간이 지나 초대 링크가 만료됐어요.");
-      return;
-    }
     setCopyError(null);
     setCopied(false);
     try {
@@ -196,7 +194,7 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopyError("복사하지 못했어요. 위의 초대 링크를 직접 선택해 복사해 주세요.");
+      setCopyError("복사하지 못했어요. 위의 링크를 직접 선택해 복사해 주세요.");
     }
   };
 
@@ -271,12 +269,12 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
       {/* 액션 버튼 */}
       <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "0 1 380px", minWidth: 0, position: "relative", zIndex: 1 }}>
         {meeting && meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}
-        {collecting && meeting.inviteUrl && (
-          <input className="input" aria-label="초대 링크" readOnly value={meeting.inviteUrl}
+        {meeting?.inviteUrl && (
+          <input className="input" aria-label={collecting ? "초대 링크" : "결과 조회 링크"} readOnly value={meeting.inviteUrl}
             style={{ flex: "1 1 180px", minWidth: 0, height: 40, fontSize: 13 }}
             onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
         )}
-        {collecting && meeting.inviteUrl && (
+        {meeting?.inviteUrl && (
         <button onClick={handleCopy} style={{
           height: 44, padding: "0 18px", borderRadius: 14,
           border: "1px solid var(--color-primary)", background: "#fff",
@@ -286,11 +284,12 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
           display: "inline-flex", alignItems: "center", gap: 8,
           transition: "background 160ms",
         }}>
-          <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : "링크 복사"}
+          <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
         </button>
         )}
         {meeting && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
-        {collecting && copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
+        {meeting?.inviteUrl && <p className="t-cap" style={{ width: "100%", margin: 0 }}>{inviteSharingNotice}</p>}
+        {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
     </div>
   );
@@ -639,7 +638,7 @@ function RequiredParticipantsPanel({
     setDeleteError(null);
     try {
       await deleteParticipant(meetingId, deleteTarget.participantId);
-      setParticipants((current) => current?.filter((p) => p.participantId !== deleteTarget.participantId) ?? current);
+      notifyParticipantDeletion(meetingId);
       setDeleteTarget(null);
       onParticipantsChanged();
     } catch (error) {
@@ -863,7 +862,9 @@ function RecommendationsTab({
   // 화면을 켜 둔 경우와 백그라운드에서 복귀한 경우 모두 시작 시각에 맞춰 갱신한다.
   const [now, setNow] = useState(Date.now);
   const refreshClock = useCallback(() => setNow(Date.now()), []);
-  const recs = recommendations?.filter((r) => canConfirm(r.startAt, now)) ?? null;
+  const recs = meeting?.respondedCount === 0
+    ? []
+    : recommendations?.filter((r) => canConfirm(r.startAt, now)) ?? null;
   const nextStart = Math.min(...(recs ?? []).map((r) => Date.parse(r.startAt)));
   useEffect(() => {
     if (!Number.isFinite(nextStart)) return;
@@ -884,7 +885,7 @@ function RecommendationsTab({
     };
   }, [nextStart, refreshClock]);
 
-  if (error) {
+  if (error && meeting?.respondedCount) {
     return (
       <div className="card" style={{ padding: 48, textAlign: "center" }}>
         <p role="alert" className="t-body2" style={{ marginBottom: 14 }}>추천 결과를 불러오지 못했어요.</p>
@@ -908,7 +909,7 @@ function RecommendationsTab({
           <p className="t-body2">
             {expired ? "추천 시간이 모두 지났어요. 새 모임을 만들어 다시 일정을 조율해 주세요."
               : meeting.respondedCount ? "추천 결과를 다시 불러와 주세요."
-              : meeting.status === "COLLECTING" ? "위의 초대 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
+              : meeting.status === "COLLECTING" ? "위의 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
           </p>
           {meeting.respondedCount > 0 && <Button outline onClick={onRetry}>다시 불러오기</Button>}
         </div>
@@ -947,6 +948,11 @@ function RecommendationsTab({
       router.replace(`/meetings/${meetingId}/confirmed`);
     } catch (e) {
       confirmDialog.current?.close();
+      // 다른 탭에서 응답자가 삭제되면 추천 ID도 사라질 수 있다.
+      if (e instanceof ApiError && (e.code === "NO_RESPONSES" || e.code === "MEETING_NOT_FOUND")) {
+        onParticipantsChanged();
+        return;
+      }
       if (e instanceof ApiError && e.code === "MEETING_ALREADY_CONFIRMED") {
         router.replace(`/meetings/${meetingId}/confirmed`);
         return;
@@ -1158,11 +1164,21 @@ function RecommendationsTab({
 ══════════════════════════════════════════════════════ */
 export default function DashboardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
   const searchParams = useSearchParams();
   const mid = Number(id);
   const [tab, setTab] = useState<Tab>(() => searchParams.get("tab") === "recommendations" ? "recommendations" : "aggregate");
+  return <Dashboard key={mid} mid={mid} tab={tab} setTab={setTab} />;
+}
+
+function Dashboard({ mid, tab, setTab }: {
+  mid: number;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+}) {
+  const [revision, setRevision] = useState(0);
+  const router = useRouter();
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [meetingError, setMeetingError] = useState<string | null>(null);
   const [recs, setRecs] = useState<ApiRec[] | null>(null);
   const [recsError, setRecsError] = useState(false);
@@ -1172,7 +1188,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   const [voteDetails, setVoteDetails] = useState<VoteDetailsResponse | null>(null);
   const [voteDetailsError, setVoteDetailsError] = useState(false);
 
-  // 스케줄러가 상태를 갱신하기 전에도 만료된 초대 링크는 노출하지 않는다.
+  // 스케줄러가 상태를 갱신하기 전에도 마감 시각에 수집 중 표시를 바꾼다.
   useEffect(() => {
     if (meeting?.status !== "COLLECTING") return;
     let timer: number;
@@ -1193,9 +1209,14 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     };
   }, [meeting]);
 
+  const meetingRequest = useRef(0);
   const fetchMeeting = useCallback(() => {
+    const request = ++meetingRequest.current;
     getMeeting(mid)
       .then((data) => {
+        if (request !== meetingRequest.current) return;
+        setMeetingError(null);
+        setCheckFailed(false);
         if (data.status === "CONFIRMED") {
           router.replace(`/meetings/${mid}/confirmed`);
           return;
@@ -1203,6 +1224,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         setMeeting(data);
       })
       .catch((e: unknown) => {
+        if (request !== meetingRequest.current) return;
         if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
           router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
           return;
@@ -1230,10 +1252,12 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   }, [fetchRecommendations]);
 
   // 조회만(상태 setter 는 .then/.catch 안 — effect 에서 동기 setState 회피).
+  const aggregateRequest = useRef(0);
   const fetchAggregate = useCallback(() => {
+    const request = ++aggregateRequest.current;
     getAggregate(mid)
-      .then((res) => setAgg(res.slots))
-      .catch(() => setAggError(true));
+      .then((res) => { if (request === aggregateRequest.current) setAgg(res.slots); })
+      .catch(() => { if (request === aggregateRequest.current) setAggError(true); });
   }, [mid]);
 
   // 재시도·수정 후: 로딩 상태로 되돌린 뒤 다시 조회.
@@ -1267,12 +1291,17 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     loadVoteDetails();
   }, [loadRecommendations, loadVoteDetails]);
 
-  const refreshParticipantData = useCallback(() => {
-    setMeeting(null);
+  // 인원 변경 시 추천 선택과 확정 창만 초기화하고 모임 수정창은 유지한다.
+  const refresh = useCallback(() => {
+    setRevision(value => value + 1);
     fetchMeeting();
     loadAggregate();
     refreshRecommendations();
   }, [fetchMeeting, loadAggregate, refreshRecommendations]);
+
+  useEffect(() => {
+    return watchParticipants(mid, meeting, () => getMeeting(mid), refresh, setCheckFailed);
+  }, [mid, meeting, refresh]);
 
   useEffect(() => {
     if (!getToken()) { router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`); return; }
@@ -1308,14 +1337,20 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
           <MeetingHero
             meeting={meeting}
-            onUpdated={(m) => { setMeeting(m); loadAggregate(); refreshRecommendations(); }}
+            onUpdated={(m) => { meetingRequest.current++; setMeeting(m); setMeetingError(null); loadAggregate(); refreshRecommendations(); }}
           />
+          {checkFailed && (
+            <div role="alert" className="card tight">
+              <p className="t-body2">최신 응답을 확인하지 못했어요. 이전에 불러온 내용이 표시돼요.</p>
+              <Button outline size="sm" onClick={refresh}>다시 불러오기</Button>
+            </div>
+          )}
           <PageTabs tab={tab} setTab={setTab} />
 
           {tab === "aggregate"
-            ? <AggregateTab slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
+            ? <AggregateTab key={revision} slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
             : (
-                <RecommendationsTab
+                <RecommendationsTab key={revision}
                   recs={recs}
                   meeting={meeting}
                   meetingId={mid}
@@ -1326,7 +1361,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
                   onVoteDetailsRetry={loadVoteDetails}
                   onConfirmed={() => setRecs([])}
                   onRecommendationsChanged={refreshRecommendations}
-                  onParticipantsChanged={refreshParticipantData}
+                  onParticipantsChanged={refresh}
                 />
               )}
         </> : meeting && (
