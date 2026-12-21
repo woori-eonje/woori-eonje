@@ -130,7 +130,7 @@ export function MeetingEditModal({
         getMeeting(original.meetingId), partial ? null : fetchSlots(original.meetingId),
       ]);
       if (!account || getToken() !== account || current.status !== "COLLECTING" ||
-          Date.parse(current.responseDeadline) <= Date.now() ||
+          Date.parse(current.responseDeadline) <= new Date().getTime() ||
           partial !== (current.respondedCount > 0) || meetingFieldsChanged(original, current) ||
           (currentSlots && slotIds(currentSlots) !== originalSlots.current)) {
         setError("모임 정보나 후보 시간이 바뀌었거나 응답이 마감됐어요. 작성한 내용을 복사하고 모임을 다시 확인해 주세요.");
