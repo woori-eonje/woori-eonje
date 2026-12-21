@@ -6,6 +6,7 @@ import {
   type ConfirmResult,
   type CreateMeetingRequest,
   ErrorCode,
+  type InvitePublic,
   MeetingCategory,
   type MeetingCreated,
   type MeetingDetail,
@@ -36,6 +37,7 @@ import {
 } from '../recommendations/recommendation.engine';
 import { RecommendationsService } from '../recommendations/recommendations.service';
 import { parseExpectedVersion } from '../common/expected-version';
+import { buildInvitePublic } from '../invites/invite-public';
 import { buildICS } from './ics';
 import { expandDateRange, generateSlots } from './slot-generation';
 
@@ -177,6 +179,24 @@ export class MeetingsService {
       status: meeting.status,
       inviteUrl: `${webBaseUrl}/invite/${meeting.inviteToken}`,
     };
+  }
+
+  // GET /api/meetings/:meetingId/participant-view — 로그인한 참여자(회원)용 읽기 전용 상세(#71).
+  // 초대 링크를 잃어도 내 모임 목록에서 들어올 수 있게 한다. 초대 링크 조회와 같은 공개 정보만
+  // 주고(초대 링크·토큰·관리 기능·다른 참여자 응답 없음), 본인 응답은 GET .../availability/me(Bearer).
+  // 참여자가 아니면(삭제된 참여자 포함) 없는 모임과 같은 404 — 비참여자에게 추가 정보를 주지 않는다.
+  async getMeetingForParticipant(
+    meetingId: number,
+    userId: number,
+  ): Promise<InvitePublic> {
+    const meeting = await this.prisma.meeting.findFirst({
+      where: { id: meetingId, participants: { some: { userId } } },
+      include: { owner: { select: { nickname: true } } },
+    });
+    if (!meeting) {
+      throw meetingNotFound();
+    }
+    return buildInvitePublic(this.prisma, meeting);
   }
 
   // PATCH /api/meetings/:meetingId — JWT + 모임장 소유. 응답자 0명일 때만 수정 허용.

@@ -262,6 +262,7 @@ export interface MeetingDetail extends MeetingSummary {
 
 // ── API DTO: 초대 공개 정보 (GET /api/invites/{inviteToken}) ────
 // openapi.yaml 의 InvitePublic 스키마와 일치. FE·BE 공유.
+// 참여한 회원용 상세(GET /api/meetings/{meetingId}/participant-view, #71)도 같은 형식.
 export interface InvitePublic {
   meetingId: number;
   title: string;

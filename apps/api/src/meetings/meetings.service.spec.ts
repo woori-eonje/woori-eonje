@@ -1248,3 +1248,111 @@ describe('MeetingsService — 모임 수정 버전 검증(#69)', () => {
     },
   );
 });
+
+// ── #71 참여자용 읽기 전용 모임 상세 ─────────────────────────────
+// 실제 DB 처럼 meeting.findFirst 의 where(participants.some.userId)로 참여 여부를 거른다.
+describe('MeetingsService.getMeetingForParticipant — 참여자 읽기 전용 상세(#71)', () => {
+  const OWNER_ID = 1;
+  const MEMBER_ID = 2;
+  const OUTSIDER_ID = 3;
+
+  function setup(memberUserIds: number[] = [MEMBER_ID]) {
+    const meeting = {
+      id: 7,
+      ownerId: OWNER_ID,
+      title: '연말 모임',
+      description: '설명',
+      category: MeetingCategory.FRIEND,
+      status: MeetingStatus.CONFIRMED,
+      startDate: new Date('2026-12-24T00:00:00Z'),
+      endDate: new Date('2026-12-26T00:00:00Z'),
+      durationHours: 2,
+      availableStartTime: '18:00',
+      availableEndTime: '22:00',
+      responseDeadline: new Date('2026-12-23T00:00:00Z'),
+      confirmedStartAt: new Date('2026-12-25T10:00:00Z'),
+      confirmedEndAt: new Date('2026-12-25T12:00:00Z'),
+      inviteToken: 'secret-invite-token',
+      version: 2,
+      owner: { nickname: '모임장' },
+    };
+    const findFirst = jest.fn(
+      (args: {
+        where: { id: number; participants: { some: { userId: number } } };
+      }) =>
+        Promise.resolve(
+          args.where.id === meeting.id &&
+            memberUserIds.includes(args.where.participants.some.userId)
+            ? meeting
+            : null,
+        ),
+    );
+    const count = jest
+      .fn()
+      .mockResolvedValueOnce(4) // 등록 인원
+      .mockResolvedValueOnce(3); // 응답 인원
+    const prisma = {
+      meeting: { findFirst },
+      participant: { count },
+    } as unknown as PrismaService;
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+    return { service, findFirst };
+  }
+
+  it('참여한 회원은 일정·상태·확정 시각을 본다(초대 링크·토큰·관리 정보 없음)', async () => {
+    const { service, findFirst } = setup();
+
+    const view = await service.getMeetingForParticipant(7, MEMBER_ID);
+
+    // 참여 여부를 조회 조건으로 걸고, 모임장 정보는 닉네임만 가져온다.
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: 7, participants: { some: { userId: MEMBER_ID } } },
+      include: { owner: { select: { nickname: true } } },
+    });
+
+    expect(view).toEqual({
+      meetingId: 7,
+      title: '연말 모임',
+      description: '설명',
+      category: MeetingCategory.FRIEND,
+      status: MeetingStatus.CONFIRMED,
+      startDate: '2026-12-24',
+      endDate: '2026-12-26',
+      durationHours: 2,
+      availableStartTime: '18:00',
+      availableEndTime: '22:00',
+      responseDeadline: '2026-12-23T00:00:00.000Z',
+      confirmedStartAt: '2026-12-25T10:00:00.000Z',
+      confirmedEndAt: '2026-12-25T12:00:00.000Z',
+      organizerName: '모임장',
+      participantCount: 4,
+      respondedCount: 3,
+    });
+  });
+
+  it.each([
+    ['참여하지 않은 회원', OUTSIDER_ID, [MEMBER_ID]],
+    ['모임장에게 삭제된 참여자(행 없음)', MEMBER_ID, []],
+    ['참여자가 아닌 모임장', OWNER_ID, [MEMBER_ID]],
+  ])(
+    '%s → 404(MEETING_NOT_FOUND) — 모임 존재 여부도 드러내지 않는다',
+    async (_label, userId, members) => {
+      const { service } = setup(members);
+
+      await expect(
+        service.getMeetingForParticipant(7, userId),
+      ).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND', httpStatus: 404 });
+    },
+  );
+
+  it('없는 모임도 같은 404', async () => {
+    const { service } = setup();
+
+    await expect(
+      service.getMeetingForParticipant(999, MEMBER_ID),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
+  });
+});
