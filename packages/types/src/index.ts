@@ -59,6 +59,8 @@ export const ErrorCode = {
   INVITE_TOKEN_EXPIRED: 'INVITE_TOKEN_EXPIRED',
   RESPONSE_DEADLINE_PASSED: 'RESPONSE_DEADLINE_PASSED',
   AVAILABILITY_REQUIRED: 'AVAILABILITY_REQUIRED',
+  AVAILABILITY_CONFLICT: 'AVAILABILITY_CONFLICT',
+  SLOTS_CHANGED: 'SLOTS_CHANGED',
   MEETING_ALREADY_CONFIRMED: 'MEETING_ALREADY_CONFIRMED',
   RESPONSE_ALREADY_EXISTS: 'RESPONSE_ALREADY_EXISTS',
   MEETING_NOT_EDITABLE: 'MEETING_NOT_EDITABLE',
@@ -387,17 +389,27 @@ export interface AvailabilityItem {
 
 export interface SubmitAvailabilityRequest {
   participantId: number;
+  /**
+   * 조회 시 받은 응답 버전(MyAvailability.version). 보내면 서버 버전과 다를 때 409
+   * AVAILABILITY_CONFLICT 로 거절된다(다른 기기의 저장을 덮어쓰지 않음). 현재는 선택 —
+   * FE 연동 후 필수화 예정.
+   */
+  expectedVersion?: number;
   items: AvailabilityItem[];
 }
 
 export interface SubmitAvailabilityResponse {
   saved: boolean;
   updatedRecommendation: boolean;
+  /** 저장 후의 응답 버전 — 다음 제출의 expectedVersion 으로 사용 */
+  version: number;
 }
 
 export interface MyAvailability {
   participantId: number;
   guestName: string;
+  /** 응답 버전 — 초기값 0, 저장 성공마다 +1. 제출 시 expectedVersion 으로 보낸다 */
+  version: number;
   items: AvailabilityItem[];
 }
 
