@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { addDays, startOfDay } from "date-fns";
@@ -203,8 +203,10 @@ export default function WizardPage() {
   const timeError = first && data.due && !invalidTime
     ? deadlineError(deadline, first, timeRange.s, new Date().getTime()) : null;
 
+  const account = useRef<string | null>(null);
   useEffect(() => {
-    if (!getToken()) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
+    account.current = getToken();
+    if (!account.current) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
   }, [router]);
 
   const set = (patch: Partial<WizardData>) => {
@@ -231,6 +233,10 @@ export default function WizardPage() {
   const handleNext = async () => {
     if (step !== 3) { setStep((s) => Math.min(s + 1, STEPS.length)); return; }
     if (creating || meetingId !== null || invalidTime) return;
+    if (!account.current || account.current !== getToken()) {
+      window.location.replace("/meetings");
+      return;
+    }
     if (!first || !data.due) return;
     const issue = deadlineError(deadline, first, timeRange.s);
     if (issue) {
