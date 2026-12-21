@@ -1327,6 +1327,12 @@ function Dashboard({ mid, tab, setTab }: {
     fetchVoteDetails();
   }, [router, fetchMeeting, fetchAggregate, fetchRecommendations, fetchVoteDetails]);
 
+  const handleRenewal = (fresh: MeetingDetail) => {
+    // 재발급 응답의 인원·상태가 이전 집계보다 최신일 수 있다. 링크만 즉시 교체한다.
+    setMeeting(current => current && { ...current, inviteUrl: fresh.inviteUrl });
+    refresh();
+  };
+
   if (!meeting && !meetingError) {
     return <main className="screen white"><p role="status" style={{ margin: "auto" }}>모임을 불러오는 중…</p></main>;
   }
@@ -1352,7 +1358,7 @@ function Dashboard({ mid, tab, setTab }: {
         {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
           <MeetingHero
             meeting={meeting}
-            onRenew={m => { meetingRequest.current++; setMeeting(m); }}
+            onRenew={handleRenewal}
             onUpdated={(m) => { meetingRequest.current++; setMeeting(m); setMeetingError(null); loadAggregate(); refreshRecommendations(); }}
           />
           {checkFailed && (
@@ -1383,7 +1389,7 @@ function Dashboard({ mid, tab, setTab }: {
         </> : meeting && (
           <div className="card">
             {meeting.status === "CLOSED"
-              ? <MeetingHero meeting={meeting} onUpdated={setMeeting} onRenew={setMeeting} />
+              ? <MeetingHero meeting={meeting} onUpdated={setMeeting} onRenew={handleRenewal} />
               : <h1 className="t-h2">{meeting.title}</h1>}
             <p className="t-body2">{meeting.status === "CLOSED" ? "종료된 모임이에요." : "아직 응답 수집을 시작하지 않았어요."}</p>
             <Link className="btn outline" href="/meetings">내 모임으로</Link>
