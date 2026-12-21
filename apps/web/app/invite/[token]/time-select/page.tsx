@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, use, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import { markSubmission } from "../submission";
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { persistDraft, restoreDraft, type DraftSource } from "@/components/time-select/draft";
@@ -46,7 +47,6 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [overwrite, setOverwrite] = useState(false);
   const [latest, setLatest] = useState<Awaited<ReturnType<typeof fetchMyPicks>> | null>(null);
-  const [savedOnOldLink, setSavedOnOldLink] = useState(false);
   const [slotsChanged, setSlotsChanged] = useState(false);
   const [otherSave, setOtherSave] = useState(false);
   const [draftSource, setDraftSource] = useState<DraftSource | null>(null);
@@ -351,16 +351,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         }
       }
       if (!verifyParticipant(participant, vm.meetingId)) return;
-      // 열어 둔 이전 링크의 수정 권한은 재발급 후에도 유효하다. 저장 성공과 링크 만료를 구분한다.
-      try {
-        await fetchInvite(token);
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "INVITE_TOKEN_INVALID") {
-          setSavedOnOldLink(true);
-          return;
-        }
-      }
-      if (verifyParticipant(participant, vm.meetingId)) router.push(`/invite/${token}/submitted`);
+      markSubmission(token);
+      router.push(`/invite/${token}/submitted`);
     } catch (e) {
       if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
         router.replace(`/login?redirect=${encodeURIComponent(`/invite/${token}/time-select`)}`);
@@ -385,18 +377,6 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       setSubmitError(getApiErrorMessage(e, "제출에 실패했어요. 잠시 후 다시 시도해 주세요."));
     }
   };
-
-  if (savedOnOldLink) {
-    return (
-      <main className="screen white">
-        <div className="scroll center col" style={{ padding: 24, gap: 14, textAlign: "center" }}>
-          <h1 className="t-h2">응답을 보냈어요</h1>
-          <p className="t-body2">응답은 저장됐어요. 링크가 바뀌어 이후 수정이나 일정 확인에는 새 링크가 필요해요. 모임장에게 새 링크를 받아 주세요.</p>
-          <Button outline onClick={() => router.replace("/")}>홈으로 가기</Button>
-        </div>
-      </main>
-    );
-  }
 
   if (loading) {
     return (

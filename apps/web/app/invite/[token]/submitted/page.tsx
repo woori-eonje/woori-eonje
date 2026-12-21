@@ -8,6 +8,8 @@ import { restoreStoredParticipant, type StoredParticipant } from "@/lib/particip
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { fetchMyPicks, fetchSlots } from "@/lib/availability";
+import { ApiError } from "@/lib/api";
+import { recentlySubmitted } from "../submission";
 import { getApiErrorMessage } from "@/lib/errors";
 import { ForgetGuestButton } from "../ForgetGuestButton";
 import type { SlotState } from "@/types/meeting";
@@ -20,6 +22,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   const [totalSlots, setTotalSlots] = useState(0);
   const verifyParticipant = useParticipantGuard(token, respondent, vm?.meetingId);
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
+  const [savedOnOldLink, setSavedOnOldLink] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchSummary = useCallback(() => {
@@ -45,6 +48,10 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
         setPicks(myPicks.picks);
       })
       .catch((error) => {
+        if (error instanceof ApiError && error.code === "INVITE_TOKEN_INVALID" && recentlySubmitted(token)) {
+          setSavedOnOldLink(true);
+          return;
+        }
         setLoadError(getApiErrorMessage(error, "응답 요약을 불러오지 못했어요."));
       });
   }, [token, router, verifyParticipant]);
@@ -64,6 +71,18 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
     });
     return { ok, m, x };
   }, [picks]);
+
+  if (savedOnOldLink) {
+    return (
+      <main className="screen white">
+        <div className="scroll center col" style={{ padding: 24, gap: 14, textAlign: "center" }}>
+          <h1 className="t-h2">응답을 보냈어요</h1>
+          <p className="t-body2">응답은 저장됐어요. 링크가 바뀌어 이후 수정이나 일정 확인에는 새 링크가 필요해요. 모임장에게 새 링크를 받아 주세요.</p>
+          <Button outline onClick={() => router.replace("/")}>홈으로 가기</Button>
+        </div>
+      </main>
+    );
+  }
 
   const answered = summary.ok + summary.m + summary.x;
   if (loadError || !vm || !respondent || answered === 0) {
