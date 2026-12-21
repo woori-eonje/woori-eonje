@@ -362,6 +362,8 @@ export class MeetingsService {
         endDate: true,
         responseDeadline: true,
         ownerId: true,
+        confirmedStartAt: true,
+        confirmedEndAt: true,
         _count: { select: { participants: true } },
       },
     });
@@ -398,6 +400,10 @@ export class MeetingsService {
       // 내가 owner 면 ORGANIZER, 아니면 참여자(PARTICIPANT). 둘 다면 owner 우선.
       role:
         m.ownerId === userId ? MeetingRole.ORGANIZER : MeetingRole.PARTICIPANT,
+      confirmedStartAt: m.confirmedStartAt
+        ? m.confirmedStartAt.toISOString()
+        : null,
+      confirmedEndAt: m.confirmedEndAt ? m.confirmedEndAt.toISOString() : null,
     }));
   }
 

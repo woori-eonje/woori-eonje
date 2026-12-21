@@ -230,6 +230,10 @@ export interface MeetingSummary {
   respondedCount: number;
   /** 이 모임에 대한 내 역할 — 내가 만들었으면 ORGANIZER, 참여자(MEMBER)면 PARTICIPANT */
   role: MeetingRole;
+  /** ISO 8601 date-time — 미확정이면 null */
+  confirmedStartAt: string | null;
+  /** ISO 8601 date-time — 미확정이면 null */
+  confirmedEndAt: string | null;
 }
 
 export interface MeetingDetail extends MeetingSummary {
@@ -241,10 +245,6 @@ export interface MeetingDetail extends MeetingSummary {
   durationHours: number;
   /** format: uri — 초대 링크 */
   inviteUrl: string;
-  /** ISO 8601 date-time — 미확정이면 null */
-  confirmedStartAt: string | null;
-  /** ISO 8601 date-time — 미확정이면 null */
-  confirmedEndAt: string | null;
 }
 
 // ── API DTO: 초대 공개 정보 (GET /api/invites/{inviteToken}) ────
