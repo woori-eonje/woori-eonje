@@ -12,6 +12,7 @@ import { DateTab } from "@/components/time-select/DateTab";
 import { TimeSlot } from "@/components/time-select/TimeSlot";
 import { ModeToggle } from "@/components/time-select/ModeToggle";
 import type { SlotState } from "@/types/meeting";
+import { slotIds } from "@/lib/meetingTime";
 import { ApiError } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
@@ -45,6 +46,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [overwrite, setOverwrite] = useState(false);
   const [latest, setLatest] = useState<Picks | null>(null);
+  const [slotsChanged, setSlotsChanged] = useState(false);
   const [otherSave, setOtherSave] = useState(false);
   const [draftSource, setDraftSource] = useState<DraftSource | null>(null);
   const [restored, setRestored] = useState(false);
@@ -105,6 +107,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         saved: myPicks,
       };
       const initialPicks = restoreDraft(source, dayGroups);
+      setSlotsChanged(false);
       setLatest(null);
       setOtherSave(false);
       setDraftSource(source);
@@ -289,7 +292,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   };
 
   const handleSubmit = async () => {
-    if (summary.total === 0 || submitting || !vm || !participant || !draftSource || !channelName || latest) return;
+    if (summary.total === 0 || submitting || !vm || !participant || !draftSource || !channelName || latest || slotsChanged) return;
     if (!verifyParticipant(participant)) return;
     if (closed || Date.now() >= vm.deadlineMs) {
       void load();
@@ -300,15 +303,17 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     try {
       const save = async () => {
         if (!verifyParticipant(participant)) return false;
-        const current = await fetchMyPicks(vm.meetingId, participant.editToken, participant.participantId);
+        const [current, currentDays] = await Promise.all([
+          fetchMyPicks(vm.meetingId, participant.editToken, participant.participantId),
+          fetchSlots(vm.meetingId),
+        ]);
         if (!verifyParticipant(participant)) return false;
         if (Date.now() >= vm.deadlineMs) {
           void load();
           return false;
         }
-        const slotIds = new Set(days.flatMap(day => day.slots.map(slot => slot.slotId)));
-        if (Object.keys(current).some(id => !slotIds.has(Number(id)))) {
-          setSubmitError("후보 시간이 바뀌었어요. 새로고침한 뒤 다시 선택해 주세요.");
+        if (slotIds(currentDays) !== slotIds(days)) {
+          setSlotsChanged(true);
           return false;
         }
         if (comparePicks(draftSource.saved, picks, current).remoteChanges.length) {
@@ -345,6 +350,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       if (e instanceof ApiError && e.code === "RESPONSE_DEADLINE_PASSED") {
         setClosed(true);
         return;
+      }
+      if (e instanceof ApiError && e.code === "MEETING_NOT_FOUND") {
+        const currentDays = await fetchSlots(vm.meetingId).catch(() => null);
+        if (currentDays && slotIds(currentDays) !== slotIds(days)) {
+          setSlotsChanged(true);
+          return;
+        }
       }
       setSubmitError(getApiErrorMessage(e, "제출에 실패했어요. 잠시 후 다시 시도해 주세요."));
     }
@@ -544,6 +556,12 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
       {/* Sticky bottom CTA */}
       <div className="bottom-bar" style={latest ? { maxHeight: "50dvh", overflowY: "auto" } : undefined}>
+        {slotsChanged && (
+          <div role="alert">
+            <p className="t-body2">후보 시간이 바뀌어 제출을 멈췄어요. 새로 불러오면 지금 선택한 내용은 초기화돼요.</p>
+            <Button outline onClick={() => void load()}>최신 후보 시간 불러오기</Button>
+          </div>
+        )}
         {latest && comparison && (
           <div role="alert" style={{ display: "grid", gap: 8 }}>
             <strong className="t-body2">다른 곳에서 응답이 바뀌어 제출을 멈췄어요.</strong>
@@ -572,7 +590,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           <span>선택한 시간 <b>{summary.total}개</b></span>
           <span>가능 {summary.ok} · 애매 {summary.m} · 불가 {summary.x}</span>
         </div>
-        <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest}>
+        <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest || slotsChanged}>
           {submitting ? "제출 중…" : editing ? "수정 완료" : "제출하기"}
         </Button>
       </div>

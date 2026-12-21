@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test tests/meetingTime.test.mjs (Node 22.6+)
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canConfirm, deadlineError, deadlineISO, firstCandidate, timeRangeError, toYMD } from "../lib/meetingTime.ts";
+import { canConfirm, deadlineError, deadlineISO, firstCandidate, slotIds, timeRangeError, toYMD } from "../lib/meetingTime.ts";
 
 const first = new Date(2026, 11, 19);
 const now = Date.parse("2026-12-19T10:00:00+09:00");
@@ -49,4 +49,11 @@ test("자정 넘김과 같은 날의 길이 부족을 구분한다", () => {
     assert.match(timeRangeError("18:00", end, 2), /2시간 이상/);
   }
   assert.equal(timeRangeError("18:00", "20:00", 2), null);
+});
+
+test("기간이 같아도 후보 날짜나 슬롯이 달라지면 감지한다", () => {
+  const days = [1, 2, 3].map(slotId => ({ slots: [{ slotId }] }));
+  assert.equal(slotIds(days), slotIds(structuredClone(days)));
+  assert.notEqual(slotIds(days), slotIds([days[0], days[2]]));
+  assert.notEqual(slotIds(days), slotIds([{ slots: [{ slotId: 12 }, { slotId: 3 }] }]));
 });
