@@ -15,6 +15,7 @@ import { DomainException } from '../common/domain-exception';
 import { resolveOptionalUserId } from '../auth/optional-bearer';
 import { normalizeNickname } from './nickname';
 import { buildICS } from '../meetings/ics';
+import { buildInvitePublic } from './invite-public';
 
 const PIN_PATTERN = /^\d{4}$/;
 const PIN_BCRYPT_ROUNDS = 10; // auth.service.ts 의 BCRYPT_ROUNDS 와 동일 정책.
@@ -48,37 +49,7 @@ export class InvitesService {
     // 만료(inviteTokenExpiresAt)는 검사하지 않는다 — 만료는 '참여 마감'(등록·PIN 재접속)에만
     // 적용하고, 결과 조회(상태·확정 일정·인원)는 마감 후에도 링크로 계속 볼 수 있게 한다(#33).
 
-    // 등록 인원 + 응답 인원(가능 시간을 1개라도 제출한 참여자, 대시보드 respondedCount 와 같은 기준).
-    // 인증 없는 공개 링크라 조회가 잦으므로 응답 행을 가져오지 않고 COUNT 로 센다.
-    const [participantCount, respondedCount] = await Promise.all([
-      this.prisma.participant.count({ where: { meetingId: meeting.id } }),
-      this.prisma.participant.count({
-        where: { meetingId: meeting.id, availabilities: { some: {} } },
-      }),
-    ]);
-
-    return {
-      meetingId: meeting.id,
-      title: meeting.title,
-      description: meeting.description,
-      category: meeting.category,
-      status: meeting.status,
-      startDate: meeting.startDate.toISOString().slice(0, 10),
-      endDate: meeting.endDate.toISOString().slice(0, 10),
-      durationHours: meeting.durationHours,
-      availableStartTime: meeting.availableStartTime,
-      availableEndTime: meeting.availableEndTime,
-      responseDeadline: meeting.responseDeadline.toISOString(),
-      confirmedStartAt: meeting.confirmedStartAt
-        ? meeting.confirmedStartAt.toISOString()
-        : null,
-      confirmedEndAt: meeting.confirmedEndAt
-        ? meeting.confirmedEndAt.toISOString()
-        : null,
-      organizerName: meeting.owner.nickname,
-      participantCount,
-      respondedCount,
-    };
+    return buildInvitePublic(this.prisma, meeting);
   }
 
   // GET /api/invites/:inviteToken/calendar.ics — 비회원도 확정 일정을 캘린더에 넣을 수 있게

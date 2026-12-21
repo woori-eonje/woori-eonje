@@ -20,6 +20,7 @@ import type {
   ConfirmMeetingRequest,
   ConfirmResult,
   CreateMeetingRequest,
+  InvitePublic,
   MeetingCreated,
   MeetingDetail,
   MeetingSummary,
@@ -66,6 +67,20 @@ export class MeetingsController {
     @Param('meetingId', ParseIntPipe) meetingId: number,
   ): Promise<MeetingDetail> {
     return this.meetingsService.getMeeting(meetingId, req.user.id);
+  }
+
+  // GET /api/meetings/:meetingId/participant-view — 참여한 회원용 읽기 전용 상세(#71).
+  // 모임장용 상세(GET :meetingId)의 권한은 그대로 두고 별도 경로로 둔다.
+  @Get(':meetingId/participant-view')
+  @UseGuards(JwtAuthGuard)
+  getMeetingForParticipant(
+    @Req() req: AuthenticatedRequest,
+    @Param('meetingId', ParseIntPipe) meetingId: number,
+  ): Promise<InvitePublic> {
+    return this.meetingsService.getMeetingForParticipant(
+      meetingId,
+      req.user.id,
+    );
   }
 
   // GET /api/meetings/:meetingId/participants — 참여자 목록 (JWT + 모임장 소유)

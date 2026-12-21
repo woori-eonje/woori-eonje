@@ -405,6 +405,36 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
 
+  /api/meetings/{meetingId}/participant-view:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    get:
+      tags: [Meetings]
+      operationId: getMeetingForParticipant
+      summary: 참여한 회원용 모임 상세 (읽기 전용)
+      description: |
+        로그인한 회원이 참여자로 등록된 모임을 초대 링크 없이 조회한다(내 모임 목록의 참여 카드 → 상세).
+        응답은 초대 링크 조회(GET /api/invites/{inviteToken})와 같은 InvitePublic — 초대 링크·토큰,
+        모임장 관리 기능, 다른 참여자의 개별 응답은 포함하지 않는다.
+        본인 응답은 GET /api/meetings/{meetingId}/availability/me 를 Bearer 로 호출한다.
+        참여자가 아니면(모임장에게 삭제된 참여자, 참여자가 아닌 모임장 포함) 없는 모임과 같은 404 MEETING_NOT_FOUND.
+        모임장용 상세는 GET /api/meetings/{meetingId}(권한 검사 그대로).
+      responses:
+        '200':
+          description: 모임 공개 정보
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InvitePublic' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
   /api/meetings/{meetingId}/participants:
     parameters:
       - $ref: '#/components/parameters/MeetingId'
@@ -1192,6 +1222,7 @@ components:
     # ── Invites / Participants ──
     InvitePublic:
       type: object
+      description: 참여자에게 보이는 모임 공개 정보 — 초대 링크 조회와 참여한 회원용 상세(participant-view)가 공유. 초대 링크·토큰·개별 응답 없음.
       properties:
         meetingId: { type: integer }
         title: { type: string }
