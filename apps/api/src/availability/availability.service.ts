@@ -14,6 +14,8 @@ import { RecommendationsService } from '../recommendations/recommendations.servi
 import { buildWindows } from '../meetings/slot-generation';
 import { resolveOptionalUserId } from '../auth/optional-bearer';
 
+const MAX_INT4 = 2147483647; // PostgreSQL INTEGER 최대값
+
 @Injectable()
 export class AvailabilityService {
   constructor(
@@ -90,6 +92,19 @@ export class AvailabilityService {
     }
 
     // 요청 본문 검증 (잘못된 status/slotId 가 Prisma 까지 새어 5xx 되는 것을 막는다).
+    const expectedVersion = body?.expectedVersion;
+    if (
+      expectedVersion !== undefined &&
+      !(
+        Number.isInteger(expectedVersion) &&
+        expectedVersion >= 0 &&
+        expectedVersion <= MAX_INT4 // DB INTEGER 범위 밖이면 500 대신 400
+      )
+    ) {
+      throw new BadRequestException(
+        'expectedVersion 형식이 올바르지 않습니다.',
+      );
+    }
     const items = body?.items;
     if (!Array.isArray(items)) {
       throw new BadRequestException('items 형식이 올바르지 않습니다.');
@@ -113,7 +128,8 @@ export class AvailabilityService {
       }
     }
 
-    // 제출된 slotId 들이 모두 이 모임의 슬롯인지 검증.
+    // 제출된 slotId 들이 모두 이 모임의 슬롯인지 검증. 화면을 연 뒤 모임장이 후보를 바꿨으면
+    // (전체 수정 시 슬롯 재생성) 옛 slotId 가 섞여 온다 → 후보 새로고침 안내용 409.
     const submittedSlotIds = [...new Set(items.map((item) => item.slotId))];
     if (submittedSlotIds.length > 0) {
       const validSlots = await this.prisma.availabilitySlot.findMany({
@@ -121,44 +137,77 @@ export class AvailabilityService {
         select: { id: true },
       });
       if (validSlots.length !== submittedSlotIds.length) {
-        throw this.meetingNotFound();
+        throw new DomainException(
+          ErrorCode.SLOTS_CHANGED,
+          HttpStatus.CONFLICT,
+          '모임의 후보 시간이 바뀌었습니다. 새로고침 후 다시 선택해 주세요.',
+        );
       }
     }
 
     // 제출 = 이 참여자 응답의 스냅샷 교체. 한 트랜잭션에서:
-    //  ① 이번에 빠진 기존 슬롯 삭제(화면에서 해제한 슬롯 반영) → ② 제출분 upsert.
-    await this.prisma.$transaction([
-      this.prisma.participantAvailability.deleteMany({
-        where: {
-          participantId: participant.id,
-          slotId: { notIn: submittedSlotIds },
-        },
-      }),
-      ...items.map((item) =>
-        this.prisma.participantAvailability.upsert({
+    //  ⓪ 버전 확인 + 증가(낙관적 락, #68) → ① 이번에 빠진 기존 슬롯 삭제 → ② 제출분 upsert.
+    // ⓪ 은 조건부 UPDATE 한 번이라 확인과 증가가 원자적이고, 조건이 안 맞으면 P2025 로 배치 전체가
+    // 롤백된다. 같은 참여자의 동시 제출은 이 행의 잠금에서 줄을 서고, 뒤 요청은 바뀐 버전으로 조건을
+    // 다시 평가해 거절된다 — 먼저 저장된 응답을 덮어쓰지 않는다. expectedVersion 이 없으면
+    // (FE 연동 전) 확인 없이 증가만 한다(같은 참여자 제출은 여전히 행 잠금으로 직렬화).
+    let version: number;
+    try {
+      const [bumped] = await this.prisma.$transaction([
+        this.prisma.participant.update({
           where: {
-            participantId_slotId: {
-              participantId: participant.id,
-              slotId: item.slotId,
-            },
+            id: participant.id,
+            ...(expectedVersion !== undefined && {
+              availabilityVersion: expectedVersion,
+            }),
           },
-          create: {
-            meetingId,
+          data: { availabilityVersion: { increment: 1 } },
+          select: { availabilityVersion: true },
+        }),
+        this.prisma.participantAvailability.deleteMany({
+          where: {
             participantId: participant.id,
-            slotId: item.slotId,
-            availabilityStatus: item.status,
-          },
-          update: {
-            availabilityStatus: item.status,
+            slotId: { notIn: submittedSlotIds },
           },
         }),
-      ),
-    ]);
+        ...items.map((item) =>
+          this.prisma.participantAvailability.upsert({
+            where: {
+              participantId_slotId: {
+                participantId: participant.id,
+                slotId: item.slotId,
+              },
+            },
+            create: {
+              meetingId,
+              participantId: participant.id,
+              slotId: item.slotId,
+              availabilityStatus: item.status,
+            },
+            update: {
+              availabilityStatus: item.status,
+            },
+          }),
+        ),
+      ]);
+      version = bumped.availabilityVersion;
+    } catch (e) {
+      // P2025: 버전 불일치(다른 기기가 먼저 저장). 인증 직후 모임장이 이 참여자를 삭제한
+      // 극히 드문 경합도 여기로 오며, 재조회 시 401 로 이어진다.
+      if (this.isRecordNotFound(e)) {
+        throw new DomainException(
+          ErrorCode.AVAILABILITY_CONFLICT,
+          HttpStatus.CONFLICT,
+          '다른 기기에서 응답이 먼저 저장되었습니다. 최신 응답을 확인한 뒤 다시 제출해 주세요.',
+        );
+      }
+      throw e;
+    }
 
     // 응답 저장 성공 후 추천 재계산 → recommendation_results 갱신.
     await this.recommendations.recompute(meetingId);
 
-    return { saved: true, updatedRecommendation: true };
+    return { saved: true, updatedRecommendation: true, version };
   }
 
   // GET /api/meetings/:meetingId/availability/me — X-Participant-Edit-Token 인증
@@ -173,6 +222,8 @@ export class AvailabilityService {
       authHeader,
     );
 
+    // 버전(participant 행, 인증 시 읽음) → 응답 행 순서로 읽는다. 사이에 저장이 끼면 '옛 버전 + 새
+    // 응답'이 나가 다음 제출이 거짓 409 가 될 뿐(안전). 순서를 뒤집으면 유실 쪽이 되니 유지할 것.
     const availabilities = await this.prisma.participantAvailability.findMany({
       where: { participantId: participant.id },
       orderBy: { slotId: 'asc' },
@@ -181,6 +232,7 @@ export class AvailabilityService {
     return {
       participantId: participant.id,
       guestName: participant.guestName,
+      version: participant.availabilityVersion,
       items: availabilities.map((row) => ({
         slotId: row.slotId,
         status: row.availabilityStatus,
@@ -234,6 +286,16 @@ export class AvailabilityService {
       ErrorCode.MEETING_NOT_FOUND,
       HttpStatus.NOT_FOUND,
       '모임을 찾을 수 없습니다.',
+    );
+  }
+
+  // Prisma update 대상 없음(P2025) 판별 — invites/auth 서비스와 같은 duck-typing.
+  private isRecordNotFound(e: unknown): boolean {
+    return (
+      typeof e === 'object' &&
+      e !== null &&
+      'code' in e &&
+      (e as { code?: unknown }).code === 'P2025'
     );
   }
 

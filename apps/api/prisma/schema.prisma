@@ -114,6 +114,8 @@ model Participant {
   pinHash             String?         @map("pin_hash")
   pinFailedAttempts   Int             @default(0) @map("pin_failed_attempts")
   pinLockedUntil      DateTime?       @map("pin_locked_until")
+  // 응답(가능시간) 스냅샷 버전 — 낙관적 락(#68). 제출이 성공할 때마다 +1.
+  availabilityVersion Int             @default(0) @map("availability_version")
   isRequired          Boolean         @default(false) @map("is_required")
   createdAt           DateTime        @default(now()) @map("created_at")
 

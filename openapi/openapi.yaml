@@ -807,6 +807,13 @@ paths:
         참여자가 슬롯별 가능/애매/불가를 제출한다. 같은 슬롯 재제출은 update.
         제출 후 추천 결과가 재계산된다. 응답 마감 이후에는 거부된다.
         인증: 회원은 Authorization Bearer(JWT), 비회원은 X-Participant-Edit-Token.
+        버전 검증(낙관적 락): `GET .../availability/me` 의 version 을 expectedVersion 으로 보내면,
+        그사이 다른 기기에서 저장돼 버전이 바뀐 경우 409 AVAILABILITY_CONFLICT 로 거절하고
+        기존 응답·추천은 바뀌지 않는다. 성공 시 새 version 을 돌려준다. expectedVersion 은 현재
+        선택(미전송 시 확인 없이 저장) — FE 연동 후 필수화 예정.
+        - 409 AVAILABILITY_CONFLICT: 오래된 버전 → 최신 응답 재조회 후 재제출
+        - 409 SLOTS_CHANGED: 이 모임에 없는 slotId(후보가 바뀜) → 후보 새로고침
+        - 409 RESPONSE_DEADLINE_PASSED: 응답 기간 아님
       security:
         - participantToken: []
         - bearerAuth: []
@@ -830,6 +837,7 @@ paths:
                         properties:
                           saved: { type: boolean }
                           updatedRecommendation: { type: boolean }
+                          version: { type: integer, description: 저장 후 응답 버전 }
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -1007,6 +1015,8 @@ components:
         - INVITE_TOKEN_EXPIRED
         - RESPONSE_DEADLINE_PASSED
         - AVAILABILITY_REQUIRED
+        - AVAILABILITY_CONFLICT
+        - SLOTS_CHANGED
         - MEETING_ALREADY_CONFIRMED
         - RESPONSE_ALREADY_EXISTS
         - MEETING_NOT_EDITABLE
@@ -1256,6 +1266,11 @@ components:
       required: [participantId, items]
       properties:
         participantId: { type: integer }
+        expectedVersion:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 조회 시 받은 응답 버전(MyAvailability.version). 현재 선택, FE 연동 후 필수화 예정.
         items:
           type: array
           minItems: 1
@@ -1265,6 +1280,7 @@ components:
       properties:
         participantId: { type: integer }
         guestName: { type: string }
+        version: { type: integer, description: '응답 버전(초기값 0, 저장 성공마다 +1) — 제출 시 expectedVersion 으로 보냄' }
         items:
           type: array
           items: { $ref: '#/components/schemas/AvailabilityItem' }

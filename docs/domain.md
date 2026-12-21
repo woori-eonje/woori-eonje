@@ -18,6 +18,7 @@
 - `invite_token`: 모임 **접근**용. UUID/랜덤. 기본 만료 = 응답 마감일. 재발급 시 기존 토큰 비활성화.
   - 만료는 **참여 마감**(등록·PIN 재접속)에만 적용한다. 결과 조회(`GET /api/invites/{token}` — 상태·확정 일정·인원)와 확정 일정 `.ics`(`GET /api/invites/{token}/calendar.ics`)는 마감 후에도 기간 제한 없이 링크로 볼 수 있다. 다른 참여자의 이름·개별 응답·추천 순위는 공개하지 않는다(ADR `0004`, #33).
   - 응답 제출·수정은 `COLLECTING` 이고 마감 시각 전일 때만 가능하다(스케줄러 반영 전 틈 없이, #33).
+  - 응답 제출은 참여자별 버전(`participants.availability_version`)으로 낙관적 락을 건다. 조회한 버전(`expectedVersion`)과 다르면 409 `AVAILABILITY_CONFLICT` — 다른 기기에서 먼저 저장한 응답을 덮어쓰지 않는다. 제출한 slotId 가 이 모임에 없으면(후보 변경) 409 `SLOTS_CHANGED`. `expectedVersion` 은 FE 연동 전까지 선택(#68).
 - `participant_edit_token`: 비회원 참여자의 **내 응답 수정**용. 클라이언트(localStorage)에 저장.
 - 식별은 기본적으로 닉네임이 아니라 `participant_id + edit_token` 기준. **동일 닉네임 허용**, 닉네임으로 덮어쓰지 않음. edit token 없으면 새 참여자로 등록.
 - **예외(참여 PIN 재접속, ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
