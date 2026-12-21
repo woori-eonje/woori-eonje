@@ -18,6 +18,7 @@ import {
   isValidGuestSession,
   saveParticipant,
   loadParticipant,
+  restoreStoredParticipant,
   type StoredParticipant,
 } from "@/lib/participant";
 
@@ -35,6 +36,8 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [saved, setSaved] = useState<StoredParticipant | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [restoreError, setRestoreError] = useState(false);
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [guestMode, setGuestMode] = useState<"register" | "restore">("register");
   const [name, setName] = useState("");
@@ -73,14 +76,19 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       if (getToken() !== initialAuth) {
         window.location.reload();
       } else if (!initialAuth) {
-        setSaved(loadParticipant(token));
+        setSaved(loadParticipant(vm.meetingId));
       }
     };
     update();
     window.addEventListener("storage", update);
     window.addEventListener("pageshow", update);
     let active = true;
-    if (initialAuth) {
+    if (!initialAuth) {
+      restoreStoredParticipant(vm.meetingId, token)
+        .then(() => { if (active) update(); })
+        .catch(() => { if (active) setRestoreError(true); })
+        .finally(() => { if (active) setChecking(false); });
+    } else {
       // 회원은 등록 API가 현재 계정의 기존 참여자를 찾아 돌려준다.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsLoggedIn(true);
@@ -93,7 +101,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       window.removeEventListener("storage", update);
       window.removeEventListener("pageshow", update);
     };
-  }, [token]);
+  }, [token, vm.meetingId]);
 
   const isClosed = () => {
     if (new Date().getTime() < deadline) return false;
@@ -130,7 +138,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         return;
       }
       // 새 참여가 성공한 뒤에만 이전 세션을 교체한다.
-      saveParticipant(token, {
+      saveParticipant(vm.meetingId, {
         participantId: res.participantId,
         editToken: res.participantEditToken,
         guestName: res.guestName,
@@ -336,7 +344,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
             <button
               disabled={submitting}
               onClick={() => {
-                setSaved(loadParticipant(token));
+                setSaved(loadParticipant(vm.meetingId));
                 setShowGuestForm(false);
                 setGuestMode("register");
                 setPin("");
@@ -390,19 +398,21 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
             어떻게 참여할까요?
           </div>
 
+          {checking && <p className="t-cap" role="status">이 기기의 참여 정보를 확인하고 있어요.</p>}
+          {restoreError && <p className="t-body2" role="alert">이전 참여 정보를 확인하지 못했어요. <button className="chip" onClick={() => window.location.reload()}>다시 확인</button></p>}
           {saved && (
             <div className="card tight" style={{ display: "grid", gap: 12 }}>
               <strong>{saved.guestName}님으로 참여 중이에요</strong>
               <Button block primary onClick={() => {
                 if (isClosed()) return;
-                const active = loadParticipant(token);
+                const active = loadParticipant(vm.meetingId);
                 if (active?.participantId === saved.participantId && active.editToken === saved.editToken) {
                   router.push(`/invite/${token}/time-select`);
                 } else {
                   setSaved(active);
                 }
               }}>이어서 하기</Button>
-              <ForgetGuestButton token={token} meetingId={vm.meetingId} participant={saved} onForgot={() => setSaved(null)} />
+              <ForgetGuestButton meetingId={vm.meetingId} participant={saved} onForgot={() => setSaved(null)} />
             </div>
           )}
 
@@ -431,6 +441,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
 
           {/* 비회원 */}
           <button
+            disabled={checking}
             onClick={() => {
               setGuestMode("register");
               setShowGuestForm(true);

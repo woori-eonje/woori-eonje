@@ -10,8 +10,8 @@ export function useParticipantGuard(token: string, participant: StoredParticipan
   useEffect(() => {
     initialAuth.current = getToken();
   }, [token]);
-  const verify = useCallback((expected: StoredParticipant, activeMeetingId?: number) => {
-    const current = loadParticipant(token);
+  const verify = useCallback((expected: StoredParticipant, activeMeetingId: number) => {
+    const current = loadParticipant(activeMeetingId);
     if (initialAuth.current === getToken() && current?.participantId === expected.participantId && current.editToken === expected.editToken) {
       return true;
     }
@@ -28,7 +28,7 @@ export function useParticipantGuard(token: string, participant: StoredParticipan
   }, [router, token]);
 
   useEffect(() => {
-    if (!participant) return;
+    if (!participant || !meetingId) return;
     const check = () => verify(participant, meetingId);
     window.addEventListener("storage", check);
     window.addEventListener("pageshow", check);

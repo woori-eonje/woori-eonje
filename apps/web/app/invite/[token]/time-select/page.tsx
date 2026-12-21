@@ -16,7 +16,7 @@ import { slotIds } from "@/lib/meetingTime";
 import { ApiError } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
-import { draftKey, loadParticipant, type StoredParticipant } from "@/lib/participant";
+import { draftKey, restoreStoredParticipant, type StoredParticipant } from "@/lib/participant";
 import {
   fetchSlots,
   fetchMyPicks,
@@ -75,12 +75,6 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   }, [channelName]);
 
   const load = useCallback(async (discardDraft = false) => {
-    const p = loadParticipant(token);
-    if (!p) {
-      // 등록 안 한 브라우저면 초대 진입으로 되돌림
-      router.replace(`/invite/${token}`);
-      return;
-    }
     setLoading(true);
     setLoadError(null);
     setSubmitError(null);
@@ -97,11 +91,16 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         return;
       }
       const invite = toInviteVM(inviteDto);
+      const p = await restoreStoredParticipant(invite.meetingId, token);
+      if (!p) {
+        router.replace(`/invite/${token}`);
+        return;
+      }
       const [dayGroups, { picks: myPicks, version }] = await Promise.all([
         fetchSlots(invite.meetingId),
         fetchMyPicks(invite.meetingId, p.editToken, p.participantId),
       ]);
-      if (!verifyParticipant(p)) return;
+      if (!verifyParticipant(p, invite.meetingId)) return;
       const source = {
         key: draftKey(invite.meetingId, p.participantId),
         saved: myPicks,
@@ -295,7 +294,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
   const handleSubmit = async () => {
     if (summary.total === 0 || submitting || !vm || !participant || !draftSource || !channelName || latest || slotsChanged) return;
-    if (!verifyParticipant(participant)) return;
+    if (!verifyParticipant(participant, vm.meetingId)) return;
     if (closed || Date.now() >= vm.deadlineMs) {
       void load();
       return;
@@ -304,12 +303,12 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     setSubmitError(null);
     try {
       const save = async () => {
-        if (!verifyParticipant(participant)) return false;
+        if (!verifyParticipant(participant, vm.meetingId)) return false;
         const [current, currentDays] = await Promise.all([
           fetchMyPicks(vm.meetingId, participant.editToken, participant.participantId),
           fetchSlots(vm.meetingId),
         ]);
-        if (!verifyParticipant(participant)) return false;
+        if (!verifyParticipant(participant, vm.meetingId)) return false;
         if (Date.now() >= vm.deadlineMs) {
           void load();
           return false;
@@ -329,7 +328,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         } catch (error) {
           if (!(error instanceof ApiError) || error.code !== "AVAILABILITY_CONFLICT") throw error;
           const fresh = await fetchMyPicks(vm.meetingId, participant.editToken, participant.participantId);
-          if (verifyParticipant(participant)) setLatest(fresh);
+          if (verifyParticipant(participant, vm.meetingId)) setLatest(fresh);
           return false;
         }
       };
@@ -350,7 +349,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           // 저장소가 차단된 경우에도 제출 완료 화면으로 이동한다.
         }
       }
-      if (verifyParticipant(participant)) router.push(`/invite/${token}/submitted`);
+      if (verifyParticipant(participant, vm.meetingId)) router.push(`/invite/${token}/submitted`);
     } catch (e) {
       if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
         router.replace(`/login?redirect=${encodeURIComponent(`/invite/${token}/time-select`)}`);

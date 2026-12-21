@@ -4,7 +4,7 @@ import { use, useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { TopBar, Button } from "@/components/primitives";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
-import { loadParticipant, type StoredParticipant } from "@/lib/participant";
+import { restoreStoredParticipant, type StoredParticipant } from "@/lib/participant";
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { fetchMyPicks, fetchSlots } from "@/lib/availability";
@@ -23,14 +23,14 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchSummary = useCallback(() => {
-    const participant = loadParticipant(token);
-    if (!participant) {
-      router.replace(`/invite/${token}`);
-      return;
-    }
     fetchInvite(token)
       .then(async (dto) => {
         if (dto.status !== "COLLECTING" || Date.parse(dto.responseDeadline) <= Date.now()) {
+          router.replace(`/invite/${token}`);
+          return;
+        }
+        const participant = await restoreStoredParticipant(dto.meetingId, token);
+        if (!participant) {
           router.replace(`/invite/${token}`);
           return;
         }
@@ -38,7 +38,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
           fetchSlots(dto.meetingId),
           fetchMyPicks(dto.meetingId, participant.editToken, participant.participantId),
         ]);
-        if (!verifyParticipant(participant)) return;
+        if (!verifyParticipant(participant, dto.meetingId)) return;
         setVm(toInviteVM(dto));
         setRespondent(participant);
         setTotalSlots(days.reduce((count, day) => count + day.slots.length, 0));
@@ -136,7 +136,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
         </div>
         {respondent.editToken !== null && (
           <div>
-            <ForgetGuestButton token={token} meetingId={vm.meetingId} participant={respondent}
+            <ForgetGuestButton meetingId={vm.meetingId} participant={respondent}
               onForgot={() => router.replace(`/invite/${token}`)} />
             <p className="t-cap">이 기기에서 정보를 지워도 제출한 응답은 그대로 남아요.</p>
           </div>
