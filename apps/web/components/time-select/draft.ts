@@ -6,6 +6,7 @@ type Picks = Record<number, SlotState>;
 export interface DraftSource {
   key: string;
   saved: Picks;
+  version: number;
 }
 
 // 같은 탭의 임시 응답을 복구한다. 다른 기기에서 이미 응답을 수정했거나

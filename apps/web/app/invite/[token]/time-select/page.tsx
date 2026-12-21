@@ -45,7 +45,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [copyScope, setCopyScope] = useState<CopyScope>("copy-all");
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [overwrite, setOverwrite] = useState(false);
-  const [latest, setLatest] = useState<Picks | null>(null);
+  const [latest, setLatest] = useState<Awaited<ReturnType<typeof fetchMyPicks>> | null>(null);
   const [slotsChanged, setSlotsChanged] = useState(false);
   const [otherSave, setOtherSave] = useState(false);
   const [draftSource, setDraftSource] = useState<DraftSource | null>(null);
@@ -97,7 +97,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         return;
       }
       const invite = toInviteVM(inviteDto);
-      const [dayGroups, myPicks] = await Promise.all([
+      const [dayGroups, { picks: myPicks, version }] = await Promise.all([
         fetchSlots(invite.meetingId),
         fetchMyPicks(invite.meetingId, p.editToken, p.participantId),
       ]);
@@ -105,6 +105,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       const source = {
         key: draftKey(invite.meetingId, p.participantId),
         saved: myPicks,
+        version,
       };
       // 새 후보를 직접 불러온 경우에만 임시 선택을 초기화한다. 조회 실패 시에는 보존한다.
       const initialPicks = discardDraft ? myPicks : restoreDraft(source, dayGroups);
@@ -282,10 +283,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     setPicks(next);
   };
 
-  const comparison = latest && draftSource ? comparePicks(draftSource.saved, picks, latest) : null;
+  const comparison = latest && draftSource ? comparePicks(draftSource.saved, picks, latest.picks) : null;
   const resolveChanges = (selection: Picks) => {
     if (!latest || !draftSource) return;
-    setDraftSource({ ...draftSource, saved: latest });
+    setDraftSource({ ...draftSource, saved: latest.picks, version: latest.version });
     setPicks(selection);
     setLatest(null);
     setOtherSave(false);
@@ -317,12 +318,20 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           setSlotsChanged(true);
           return false;
         }
-        if (comparePicks(draftSource.saved, picks, current).remoteChanges.length) {
+        if (current.version !== draftSource.version || comparePicks(draftSource.saved, picks, current.picks).remoteChanges.length) {
           setLatest(current);
           return false;
         }
-        await submitAvailability(vm.meetingId, participant.editToken, participant.participantId, picks);
-        return true;
+        try {
+          const result = await submitAvailability(vm.meetingId, participant.editToken, participant.participantId, picks, draftSource.version);
+          setDraftSource({ ...draftSource, saved: picks, version: result.version });
+          return true;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== "AVAILABILITY_CONFLICT") throw error;
+          const fresh = await fetchMyPicks(vm.meetingId, participant.editToken, participant.participantId);
+          if (verifyParticipant(participant)) setLatest(fresh);
+          return false;
+        }
       };
       const saved = navigator.locks ? await navigator.locks.request(channelName, save) : await save();
       if (!saved) {
@@ -350,6 +359,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       setSubmitting(false);
       if (e instanceof ApiError && e.code === "RESPONSE_DEADLINE_PASSED") {
         setClosed(true);
+        return;
+      }
+      if (e instanceof ApiError && e.code === "SLOTS_CHANGED") {
+        setSlotsChanged(true);
         return;
       }
       if (e instanceof ApiError && e.code === "MEETING_NOT_FOUND") {
@@ -567,14 +580,15 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           <div role="alert" style={{ display: "grid", gap: 8 }}>
             <strong className="t-body2">다른 곳에서 응답이 바뀌어 제출을 멈췄어요.</strong>
             <div className="t-cap" style={{ maxHeight: "15dvh", overflowY: "auto" }}>
+              {!comparison.remoteChanges.length && <p>다른 곳에서 같은 응답을 다시 저장했어요.</p>}
               {days.flatMap(day => day.slots.filter(s => comparison.remoteChanges.includes(s.slotId)).map(({ slotId, timeLabel }) => (
-                <p key={slotId}>{day.label} {timeLabel} · 최신 {MODE_LABEL[latest[slotId]] ?? "미응답"}
+                <p key={slotId}>{day.label} {timeLabel} · 최신 {MODE_LABEL[latest.picks[slotId]] ?? "미응답"}
                   {comparison.conflicts.includes(slotId) && ` / 이 탭 ${MODE_LABEL[picks[slotId]] ?? "미응답"}`}</p>
               )))}
             </div>
             <p className="t-cap">합치면 겹치는 칸은 이 탭의 선택을 사용해요. 결과를 확인하고 다시 제출해 주세요.</p>
             <Button outline onClick={() => resolveChanges(comparison.combined)}>최신 응답과 내 변경 합치기</Button>
-            <button className="chip" onClick={() => resolveChanges(latest)}>이 탭의 변경을 버리고 최신 응답 사용</button>
+            <button className="chip" onClick={() => resolveChanges(latest.picks)}>이 탭의 변경을 버리고 최신 응답 사용</button>
           </div>
         )}
         {submitError && (

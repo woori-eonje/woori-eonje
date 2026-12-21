@@ -3,7 +3,10 @@ import { ApiError } from "./api";
 const ERROR_MESSAGES: Record<string, string> = {
   RESPONSE_ALREADY_EXISTS: "응답이 등록됐어요. 새로고침 후 모임명, 설명, 마감만 수정할 수 있어요.",
   INVITE_TOKEN_EXPIRED: "응답이 마감되어 더 이상 참여할 수 없어요.",
-  INVITE_TOKEN_INVALID: "유효하지 않은 초대 링크예요.",
+  INVITE_TOKEN_INVALID: "링크가 변경됐거나 더 이상 유효하지 않아요. 모임장에게 새 링크를 받아 주세요.",
+  AVAILABILITY_CONFLICT: "다른 곳에서 응답을 저장했어요. 최신 응답을 확인하고 다시 제출해 주세요.",
+  SLOTS_CHANGED: "후보 시간이 바뀌었어요. 최신 후보 시간을 불러와 주세요.",
+  MEETING_EDIT_CONFLICT: "다른 곳에서 모임을 수정했어요. 최신 내용을 확인하고 다시 수정해 주세요.",
   AVAILABILITY_REQUIRED: "시간을 하나 이상 선택해 주세요.",
   PARTICIPANT_LOGIN_RATE_LIMITED: "요청이 많아 잠시 제한됐어요. 잠시 후 다시 시도해 주세요.",
   PARTICIPANT_PIN_LOCKED: "PIN을 여러 번 틀려서 잠시 잠겼어요. 잠시 후 다시 시도해 주세요.",

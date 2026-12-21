@@ -135,20 +135,21 @@ export async function fetchSlotWindows(
 export async function fetchMyPicks(
   meetingId: number,
   editToken: string | null,
-  participantId: number,
-): Promise<Record<number, SlotState>> {
+  participantId?: number,
+) {
   const path = `/api/meetings/${meetingId}/availability/me`;
   const me = editToken !== null
     ? await apiGet<MyAvailability>(path, {
         "X-Participant-Edit-Token": editToken,
       })
     : await authGet<MyAvailability>(path);
-  if (me.participantId !== participantId) {
+  if (participantId !== undefined && me.participantId !== participantId) {
     throw new ApiError("PARTICIPANT_EDIT_TOKEN_INVALID", "참여 정보가 바뀌었어요. 초대 링크에서 다시 참여해 주세요.", 401);
   }
   const picks: Record<number, SlotState> = {};
   for (const it of me.items) picks[it.slotId] = FROM_API[it.status];
-  return picks;
+  if (!Number.isSafeInteger(me.version)) throw new ApiError("BAD_RESPONSE", "응답 버전이 없어요.", 500);
+  return { picks, version: me.version, guestName: me.guestName };
 }
 
 export function submitAvailability(
@@ -156,11 +157,12 @@ export function submitAvailability(
   editToken: string | null,
   participantId: number,
   picks: Record<number, SlotState>,
+  expectedVersion: number,
 ): Promise<SubmitAvailabilityResponse> {
   const items: AvailabilityItem[] = Object.entries(picks).map(
     ([slotId, state]) => ({ slotId: Number(slotId), status: TO_API[state] }),
   );
-  const body: SubmitAvailabilityRequest = { participantId, items };
+  const body: SubmitAvailabilityRequest = { participantId, items, expectedVersion };
   const path = `/api/meetings/${meetingId}/availability`;
   // 회원(editToken null)은 JWT, 비회원은 edit_token 헤더.
   return editToken !== null

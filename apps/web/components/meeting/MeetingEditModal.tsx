@@ -11,7 +11,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { fetchSlots } from "@/lib/availability";
 import { getApiErrorMessage } from "@/lib/errors";
 import { meetingInfoChanges } from "@/lib/meetingInfo";
-import { getToken } from "@/lib/api";
+import { ApiError, getToken } from "@/lib/api";
 import { meetingFieldsChanged } from "@/lib/participantSync";
 import { getMeeting, updateMeeting, updateMeetingInfo } from "@/lib/meetings";
 import type { MeetingCategory, MeetingDetail } from "@whenwe/types";
@@ -54,6 +54,7 @@ export function MeetingEditModal({
   const [startTime, setStartTime] = useState(meeting.availableStartTime);
   const [endTime, setEndTime] = useState(meeting.availableEndTime);
   const [duration, setDuration] = useState(meeting.durationHours);
+  const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,7 +101,7 @@ export function MeetingEditModal({
     ? due > first ? "첫 후보일 또는 그 이전으로 마감일을 바꿔 주세요."
       : deadlineError(deadline, first, startTime, new Date().getTime())
     : null;
-  const valid = !blocked && title.trim().length >= (partial ? 1 : 2) && !!from && !!to && !!first && !!due
+  const valid = !conflict && !blocked && title.trim().length >= (partial ? 1 : 2) && !!from && !!to && !!first && !!due
     && (!partial || Object.keys(changes).length > 0)
     && (!checkDeadline || (!datesLoading && !datesError && !timeError && !rangeError));
 
@@ -133,11 +134,15 @@ export function MeetingEditModal({
           Date.parse(current.responseDeadline) <= new Date().getTime() ||
           partial !== (current.respondedCount > 0) || meetingFieldsChanged(original, current) ||
           (currentSlots && slotIds(currentSlots) !== originalSlots.current)) {
+        setConflict(true);
         setError("모임 정보나 후보 시간이 바뀌었거나 응답이 마감됐어요. 작성한 내용을 복사하고 모임을 다시 확인해 주세요.");
         setSaving(false);
         return;
       }
-      const updated = partial ? await updateMeetingInfo(meeting.meetingId, changes) : await updateMeeting(meeting.meetingId, {
+      const expectedVersion = original.version;
+      if (!Number.isSafeInteger(expectedVersion)) throw new Error("Missing meeting version");
+      const updated = partial ? await updateMeetingInfo(meeting.meetingId, { ...changes, expectedVersion }) : await updateMeeting(meeting.meetingId, {
+        expectedVersion,
         title: title.trim(),
         description: desc.trim() || null,
         category,
@@ -152,6 +157,9 @@ export function MeetingEditModal({
       onUpdated(updated);
       onClose();
     } catch (e) {
+      if (e instanceof ApiError && ["MEETING_EDIT_CONFLICT", "MEETING_NOT_EDITABLE", "RESPONSE_ALREADY_EXISTS"].includes(e.code)) {
+        setConflict(true);
+      }
       setError(getApiErrorMessage(e, "수정 중 오류가 생겼어요."));
       setSaving(false);
     }
@@ -292,9 +300,13 @@ export function MeetingEditModal({
 
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
           <Button block secondary disabled={saving} onClick={onClose}>취소</Button>
-          <Button block primary disabled={!valid || saving} onClick={handleSave}>
+          {conflict || blocked ? (
+            <Button block primary disabled={saving} onClick={() => {
+              if (window.confirm("작성 중인 내용을 버리고 최신 모임 정보를 불러올까요?")) window.location.reload();
+            }}>최신 정보 보기</Button>
+          ) : <Button block primary disabled={!valid || saving} onClick={handleSave}>
             {saving ? "저장 중…" : "저장"}
-          </Button>
+          </Button>}
         </div>
       </div>
     </dialog>

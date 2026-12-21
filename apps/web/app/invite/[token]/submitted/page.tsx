@@ -42,7 +42,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
         setVm(toInviteVM(dto));
         setRespondent(participant);
         setTotalSlots(days.reduce((count, day) => count + day.slots.length, 0));
-        setPicks(myPicks);
+        setPicks(myPicks.picks);
       })
       .catch((error) => {
         setLoadError(getApiErrorMessage(error, "응답 요약을 불러오지 못했어요."));
