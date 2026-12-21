@@ -16,6 +16,10 @@ const CATEGORY_LABEL: Record<MeetingCategory, string> = {
 
 export interface InviteVM {
   meetingId: number;
+  organizerName: string;
+  participantCount: number;
+  respondedCount: number;
+  responseDeadline: string;
   categoryLabel: string;
   title: string;
   description: string | null;
@@ -44,6 +48,10 @@ function timeLabel(value: string) {
 export function toInviteVM(dto: InvitePublic): InviteVM {
   return {
     meetingId: dto.meetingId,
+    organizerName: dto.organizerName,
+    participantCount: dto.participantCount,
+    respondedCount: dto.respondedCount,
+    responseDeadline: dto.responseDeadline,
     categoryLabel: CATEGORY_LABEL[dto.category],
     title: dto.title,
     description: dto.description,

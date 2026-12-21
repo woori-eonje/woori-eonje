@@ -76,8 +76,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
     setActionError(null);
     try {
       const text = `${meeting.title}\n${confirmedDateLine} ${confirmedTimeLine}`;
-      const validLink = meeting.inviteUrl && Date.parse(meeting.responseDeadline) > Date.now();
-      await navigator.clipboard.writeText(validLink ? `${text}\n${meeting.inviteUrl}` : text);
+      await navigator.clipboard.writeText(meeting.inviteUrl ? `${text}\n${meeting.inviteUrl}` : text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -195,7 +194,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           background: "var(--color-primary-soft)", borderRadius: 14,
           padding: "12px 16px", fontSize: 13, lineHeight: 1.6, color: "var(--color-primary)", fontWeight: 600,
         }}>
-          모임 이름과 확정 시간을 복사해 참여자에게 알려 주세요.
+          확정 일정과 결과 조회 링크를 복사해 참여자에게 알려 주세요.
         </div>
       </div>
 
