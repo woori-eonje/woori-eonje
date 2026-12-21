@@ -52,7 +52,7 @@ export function MeetingActions({
       </Button>
 
       {!editable && <p id="edit-reason" className="t-cap" style={{ width: "100%", color: "var(--color-text-2)" }}>{editReason}</p>}
-      {editOpen && editable && (
+      {editOpen && (
         <MeetingEditModal
           meeting={meeting}
           onClose={() => setEditOpen(false)}

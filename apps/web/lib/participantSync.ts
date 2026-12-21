@@ -43,6 +43,11 @@ export function watchParticipants(
         if (latest.respondedCount !== meeting.respondedCount ||
             latest.participantCount !== meeting.participantCount ||
             latest.inviteUrl !== meeting.inviteUrl ||
+            latest.responseDeadline !== meeting.responseDeadline ||
+            latest.title !== meeting.title || latest.description !== meeting.description ||
+            latest.startDate !== meeting.startDate || latest.endDate !== meeting.endDate ||
+            latest.availableStartTime !== meeting.availableStartTime || latest.availableEndTime !== meeting.availableEndTime ||
+            latest.durationHours !== meeting.durationHours || latest.category !== meeting.category ||
             (latest.status !== meeting.status && (latest.status === "CONFIRMED" || latest.status === "CLOSED"))) {
           invalidate();
         }

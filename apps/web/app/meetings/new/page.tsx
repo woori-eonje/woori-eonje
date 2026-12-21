@@ -7,6 +7,7 @@ import { addDays, startOfDay } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { Clock, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { TopBar, Button } from "@/components/primitives";
+import { HourSelect } from "@/components/meeting/HourSelect";
 import { DeadlineTime } from "@/components/meeting/DeadlineTime";
 import { deadlineError, deadlineISO, firstCandidate, timeRangeError, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -499,7 +500,7 @@ export default function WizardPage() {
               </div>
             </Section>
 
-            <Section q="선택 가능한 시간대" sub>
+            <Section q="선택 가능한 시간대 (1시간 단위)" sub>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {TIME_RANGES.map((t) => (
                   <OptionCard key={t.id}
@@ -512,34 +513,12 @@ export default function WizardPage() {
                   <div style={{ display: "flex", gap: 10, alignItems: "center", paddingLeft: 4 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
                       <label htmlFor="custom-start" style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>시작</label>
-                      <input
-                        id="custom-start"
-                        className="input"
-                        type="time"
-                        step="3600"
-                        value={data.customStart}
-                        onChange={(e) => {
-                          const [h] = e.target.value.split(":");
-                          set({ customStart: h ? `${h}:00` : "" });
-                        }}
-                        style={{ fontSize: 14 }}
-                      />
+                      <HourSelect id="custom-start" label="시작 시간" value={data.customStart} onChange={time => set({ customStart: time })} />
                     </div>
                     <span style={{ fontSize: 14, color: "var(--color-text-muted)", paddingTop: 20 }}>–</span>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
                       <label htmlFor="custom-end" style={{ fontSize: 12, fontWeight: 700, color: "var(--color-text-2)" }}>종료</label>
-                      <input
-                        id="custom-end"
-                        className="input"
-                        type="time"
-                        step="3600"
-                        value={data.customEnd}
-                        onChange={(e) => {
-                          const [h] = e.target.value.split(":");
-                          set({ customEnd: h ? `${h}:00` : "" });
-                        }}
-                        style={{ fontSize: 14 }}
-                      />
+                      <HourSelect id="custom-end" label="종료 시간" value={data.customEnd} onChange={time => set({ customEnd: time })} />
                     </div>
                   </div>
                 )}
