@@ -801,6 +801,7 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
       description: null,
       responseDeadline: new Date(deadline),
       inviteTokenExpiresAt: new Date(deadline),
+      version: { increment: 1 },
     });
     // 수집 중이고 아직 마감 전인 모임만(재오픈 방지 + 스케줄러 전환과의 경합 방어).
     expect(arg.where).toMatchObject({
@@ -856,7 +857,10 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
 
     await service.updateMeetingInfo(1, OWNER_ID, { title: '제목만' });
 
-    expect(updateMany.mock.calls[0][0].data).toEqual({ title: '제목만' });
+    expect(updateMany.mock.calls[0][0].data).toEqual({
+      title: '제목만',
+      version: { increment: 1 },
+    });
     expect(findFirstSlot).not.toHaveBeenCalled();
   });
 
@@ -974,6 +978,273 @@ describe('MeetingsService.listMyMeetings — 확정 시각(#70)', () => {
         confirmedStartAt: true,
         confirmedEndAt: true,
       });
+    },
+  );
+});
+
+// ── #69 모임 수정 버전 검증(낙관적 락) ─────────────────────────────
+// 전체 수정(대화형 트랜잭션)과 부분 수정(updateMany)이 같은 인메모리 모임 행을 공유하는 가짜.
+// meeting.updateMany 는 실제 DB 처럼 where(id·status·마감·version) 확인과 갱신을 한 번에 한다.
+describe('MeetingsService — 모임 수정 버전 검증(#69)', () => {
+  const OWNER_ID = 1;
+  const HOUR = 60 * 60 * 1000;
+
+  interface MeetingRow {
+    id: number;
+    ownerId: number;
+    status: MeetingStatus;
+    responseDeadline: Date;
+    version: number;
+    title: string;
+  }
+  interface Where {
+    id: number;
+    status?: MeetingStatus;
+    responseDeadline?: { gt: Date };
+    version?: number;
+  }
+
+  function setup(
+    opts: { hasResponse?: boolean; row?: Partial<MeetingRow> } = {},
+  ) {
+    const row: MeetingRow = {
+      id: 1,
+      ownerId: OWNER_ID,
+      status: MeetingStatus.COLLECTING,
+      responseDeadline: new Date(Date.now() + 24 * HOUR),
+      version: 3,
+      title: '원래 제목',
+      ...opts.row,
+    };
+    let slotsRegenerated = 0;
+    const matches = (w: Where) =>
+      w.id === row.id &&
+      (w.status === undefined || w.status === row.status) &&
+      (w.responseDeadline === undefined ||
+        row.responseDeadline > w.responseDeadline.gt) &&
+      (w.version === undefined || w.version === row.version);
+    const meetingApi = {
+      findUnique: () => Promise.resolve({ ...row }),
+      updateMany: ({
+        where,
+        data,
+      }: {
+        where: Where;
+        data: { title?: string; version?: { increment: number } };
+      }) => {
+        if (!matches(where)) return Promise.resolve({ count: 0 });
+        if (data.title !== undefined) row.title = data.title;
+        if (data.version) row.version += data.version.increment;
+        return Promise.resolve({ count: 1 });
+      },
+    };
+    const tx = {
+      meeting: meetingApi,
+      participantAvailability: {
+        findFirst: () => Promise.resolve(opts.hasResponse ? { id: 1 } : null),
+      },
+      availabilitySlot: {
+        deleteMany: () => {
+          slotsRegenerated += 1;
+          return Promise.resolve({ count: 0 });
+        },
+        createMany: () => Promise.resolve({ count: 0 }),
+      },
+      recommendationResult: {
+        deleteMany: () => Promise.resolve({ count: 0 }),
+      },
+    };
+    const prisma = {
+      ...tx,
+      availabilitySlot: {
+        ...tx.availabilitySlot,
+        findFirst: () =>
+          Promise.resolve({ slotStartAt: new Date(Date.now() + 72 * HOUR) }),
+      },
+      $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
+    } as unknown as PrismaService;
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+    jest
+      .spyOn(service, 'getMeeting')
+      .mockImplementation(() =>
+        Promise.resolve({ meetingId: 1, version: row.version } as never),
+      );
+    return { service, row, slotsRegenerated: () => slotsRegenerated };
+  }
+
+  it('부분 수정: 조회한 버전이면 저장하고 올라간 버전을 돌려준다', async () => {
+    const { service, row } = setup();
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: '새 제목',
+        expectedVersion: 3,
+      }),
+    ).resolves.toMatchObject({ version: 4 });
+    expect(row.title).toBe('새 제목');
+  });
+
+  it('부분 수정: 오래된 버전이면 409(MEETING_EDIT_CONFLICT)이고 바뀌지 않는다', async () => {
+    const { service, row } = setup();
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: '덮어쓰기',
+        expectedVersion: 2,
+      }),
+    ).rejects.toMatchObject({ code: 'MEETING_EDIT_CONFLICT' });
+    expect(row).toMatchObject({ title: '원래 제목', version: 3 });
+  });
+
+  it('전체 수정: 오래된 버전이면 409(MEETING_EDIT_CONFLICT)이고 슬롯을 건드리지 않는다', async () => {
+    const { service, row, slotsRegenerated } = setup();
+
+    await expect(
+      service.updateMeeting(1, OWNER_ID, {
+        ...makeBody(1),
+        expectedVersion: 2,
+      }),
+    ).rejects.toMatchObject({ code: 'MEETING_EDIT_CONFLICT' });
+    expect(slotsRegenerated()).toBe(0);
+    expect(row.version).toBe(3);
+  });
+
+  it('전체 수정: 조회한 버전이면 저장되고 버전이 오른다', async () => {
+    const { service, row, slotsRegenerated } = setup();
+
+    await expect(
+      service.updateMeeting(1, OWNER_ID, {
+        ...makeBody(1),
+        expectedVersion: 3,
+      }),
+    ).resolves.toMatchObject({ version: 4 });
+    expect(slotsRegenerated()).toBe(1);
+    expect(row.version).toBe(4);
+  });
+
+  it('같은 버전으로 전체 수정과 부분 수정을 동시에 보내면 하나만 저장된다', async () => {
+    const { service, row } = setup();
+
+    const results = await Promise.allSettled([
+      service.updateMeeting(1, OWNER_ID, {
+        ...makeBody(1),
+        expectedVersion: 3,
+      }),
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: '부분 수정',
+        expectedVersion: 3,
+      }),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r) => r.status === 'rejected');
+    expect((rejected as PromiseRejectedResult).reason).toMatchObject({
+      code: 'MEETING_EDIT_CONFLICT',
+    });
+    expect(row.version).toBe(4);
+  });
+
+  it('응답이 생긴 뒤 전체 수정은 여전히 409(RESPONSE_ALREADY_EXISTS), 버전은 그대로', async () => {
+    const { service, row } = setup({ hasResponse: true });
+
+    await expect(
+      service.updateMeeting(1, OWNER_ID, {
+        ...makeBody(1),
+        expectedVersion: 3,
+      }),
+    ).rejects.toMatchObject({ code: 'RESPONSE_ALREADY_EXISTS' });
+    expect(row.version).toBe(3);
+  });
+
+  it('전체 수정: 마감이 지났으면(스케줄러 전환 전이라도) 409(MEETING_NOT_EDITABLE) — 재오픈 방지', async () => {
+    const { service, slotsRegenerated } = setup({
+      row: { responseDeadline: new Date(Date.now() - HOUR) },
+    });
+
+    await expect(
+      service.updateMeeting(1, OWNER_ID, {
+        ...makeBody(1),
+        expectedVersion: 3,
+      }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+    expect(slotsRegenerated()).toBe(0);
+  });
+
+  it('확정된 모임에 옛 화면의 버전으로 보내도 사전 체크에서 409(MEETING_NOT_EDITABLE)', async () => {
+    const { service } = setup({ row: { status: MeetingStatus.CONFIRMED } });
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: 'x',
+        expectedVersion: 3,
+      }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+  });
+
+  it('사전 체크 뒤 UPDATE 전에 확정되면(버전은 일치) 충돌이 아니라 409(MEETING_NOT_EDITABLE)', async () => {
+    const { service, row } = setup();
+    // 사전 조회는 COLLECTING 을 보지만, UPDATE 시점에는 이미 확정된 상태.
+    const original = { ...row };
+    row.status = MeetingStatus.CONFIRMED;
+    jest
+      .spyOn(service['prisma'].meeting, 'findUnique')
+      .mockImplementationOnce(() => Promise.resolve(original) as never);
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: 'x',
+        expectedVersion: 3,
+      }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+    expect(row.title).toBe('원래 제목');
+  });
+
+  it('사전 체크 뒤 마감이 지나고 버전도 다르면 충돌이 아니라 409(MEETING_NOT_EDITABLE)', async () => {
+    const { service, row } = setup();
+    const original = { ...row };
+    row.responseDeadline = new Date(Date.now() - HOUR);
+    row.version = 4;
+    jest
+      .spyOn(service['prisma'].meeting, 'findUnique')
+      .mockImplementationOnce(() => Promise.resolve(original) as never);
+
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: 'x',
+        expectedVersion: 3,
+      }),
+    ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
+  });
+
+  it('버전 없이 보내도(프론트 연동 전) 저장되고 버전은 오른다', async () => {
+    const { service, row } = setup();
+
+    await service.updateMeetingInfo(1, OWNER_ID, { title: '버전 없이' });
+
+    expect(row).toMatchObject({ title: '버전 없이', version: 4 });
+  });
+
+  it.each([['1'], [-1], [1.5], [null], [2147483648]])(
+    'expectedVersion 이 0 이상 INT 범위 정수가 아니면(%p) 400',
+    async (bad) => {
+      const { service, row } = setup();
+
+      await expect(
+        service.updateMeetingInfo(1, OWNER_ID, {
+          title: 'x',
+          expectedVersion: bad as unknown as number,
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        service.updateMeeting(1, OWNER_ID, {
+          ...makeBody(1),
+          expectedVersion: bad as unknown as number,
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(row.version).toBe(3);
     },
   );
 });

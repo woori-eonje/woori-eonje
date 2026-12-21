@@ -13,8 +13,7 @@ import { DomainException } from '../common/domain-exception';
 import { RecommendationsService } from '../recommendations/recommendations.service';
 import { buildWindows } from '../meetings/slot-generation';
 import { resolveOptionalUserId } from '../auth/optional-bearer';
-
-const MAX_INT4 = 2147483647; // PostgreSQL INTEGER 최대값
+import { parseExpectedVersion } from '../common/expected-version';
 
 @Injectable()
 export class AvailabilityService {
@@ -92,19 +91,7 @@ export class AvailabilityService {
     }
 
     // 요청 본문 검증 (잘못된 status/slotId 가 Prisma 까지 새어 5xx 되는 것을 막는다).
-    const expectedVersion = body?.expectedVersion;
-    if (
-      expectedVersion !== undefined &&
-      !(
-        Number.isInteger(expectedVersion) &&
-        expectedVersion >= 0 &&
-        expectedVersion <= MAX_INT4 // DB INTEGER 범위 밖이면 500 대신 400
-      )
-    ) {
-      throw new BadRequestException(
-        'expectedVersion 형식이 올바르지 않습니다.',
-      );
-    }
+    const expectedVersion = parseExpectedVersion(body?.expectedVersion);
     const items = body?.items;
     if (!Array.isArray(items)) {
       throw new BadRequestException('items 형식이 올바르지 않습니다.');
