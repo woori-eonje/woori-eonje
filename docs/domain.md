@@ -15,7 +15,7 @@
 - **계산 시점**: 응답 제출 시 재계산 → `recommendation_results` 갱신. 조회 API는 계산하지 않고 저장된 결과만 반환.
 
 ### 비회원 참여 & 토큰 (두 토큰을 혼동하지 말 것)
-- `invite_token`: 모임 **접근**용. UUID/랜덤. 기본 만료 = 응답 마감일. 재발급 시 기존 토큰 비활성화.
+- `invite_token`: 모임 **접근**용. UUID/랜덤. 기본 만료 = 응답 마감일. 모임장이 재발급(`POST /api/meetings/{id}/invite-token`)하면 기존 토큰은 즉시 무효 — 상태 무관, 만료 시각 유지. 참여자·응답·`participant_edit_token` 은 유지(다른 기기는 새 링크에서 닉네임+PIN 또는 로그인으로 찾음, 이미 등록된 원치 않는 참여자는 참여자 삭제로 정리), `meetings.version` 은 안 올림(#63).
   - 만료는 **참여 마감**(등록·PIN 재접속)에만 적용한다. 결과 조회(`GET /api/invites/{token}` — 상태·확정 일정·인원)와 확정 일정 `.ics`(`GET /api/invites/{token}/calendar.ics`)는 마감 후에도 기간 제한 없이 링크로 볼 수 있다. 다른 참여자의 이름·개별 응답·추천 순위는 공개하지 않는다(ADR `0004`, #33).
   - 응답 제출·수정은 `COLLECTING` 이고 마감 시각 전일 때만 가능하다(스케줄러 반영 전 틈 없이, #33).
   - 응답 제출은 참여자별 버전(`participants.availability_version`)으로 낙관적 락을 건다. 조회한 버전(`expectedVersion`)과 다르면 409 `AVAILABILITY_CONFLICT` — 다른 기기에서 먼저 저장한 응답을 덮어쓰지 않는다. 제출한 slotId 가 이 모임에 없으면(후보 변경) 409 `SLOTS_CHANGED`. `expectedVersion` 은 FE 연동 전까지 선택(#68).

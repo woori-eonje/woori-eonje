@@ -12,3 +12,15 @@ describe('MeetingsController.getMeetingForParticipant — 인증', () => {
     expect(Reflect.getMetadata('__guards__', handler)).toContain(JwtAuthGuard);
   });
 });
+
+// 초대 링크 재발급(#63)은 모임장 전용 — 인증은 이 가드가, 소유 검증은 서비스가 맡는다.
+describe('MeetingsController.reissueInviteToken — 인증', () => {
+  it('JWT 가드가 붙어 있다', () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      MeetingsController.prototype,
+      'reissueInviteToken',
+    )?.value as object;
+
+    expect(Reflect.getMetadata('__guards__', handler)).toContain(JwtAuthGuard);
+  });
+});

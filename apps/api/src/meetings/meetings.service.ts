@@ -199,6 +199,34 @@ export class MeetingsService {
     return buildInvitePublic(this.prisma, meeting);
   }
 
+  // POST /api/meetings/:meetingId/invite-token — JWT + 모임장 소유. 초대 링크 재발급(#63).
+  // 초대 토큰만 새로 만들어 이전 링크(조회·참여·PIN 재접속·캘린더 — 모두 토큰으로 모임을 찾음)를
+  // 끊는다. 참여자·응답·수정 토큰은 그대로 둔다: 유출 위험은 링크이고 수정 토큰은 링크에 없는
+  // 기기별 비밀이라서. 다른 기기의 비회원은 새 링크에서 닉네임+PIN, 회원은 로그인으로 다시 찾는다.
+  // 상태와 무관하게 허용(마감·확정 후에도 링크로 결과를 볼 수 있어서, ADR 0004), 만료 시각은 그대로.
+  // 모임 내용 수정이 아니므로 version 은 올리지 않는다(수정 화면이 거짓 충돌을 받지 않게).
+  async reissueInviteToken(
+    meetingId: number,
+    userId: number,
+  ): Promise<MeetingDetail> {
+    const meeting = await this.prisma.meeting.findUnique({
+      where: { id: meetingId },
+      select: { id: true, ownerId: true },
+    });
+    assertMeetingOwner(meeting, userId);
+
+    // 소유자 조건부 UPDATE — 사전 검증 뒤 모임이 삭제됐으면 0건 → 404(500 대신).
+    const { count } = await this.prisma.meeting.updateMany({
+      where: { id: meetingId, ownerId: userId },
+      data: { inviteToken: randomUUID() },
+    });
+    if (count === 0) {
+      throw meetingNotFound();
+    }
+
+    return this.getMeeting(meetingId, userId);
+  }
+
   // PATCH /api/meetings/:meetingId — JWT + 모임장 소유. 응답자 0명일 때만 수정 허용.
   // 생성과 동일 필드를 전체 교체하고, 슬롯을 재생성한다(응답자 0명이라 보존할 가용성 없음).
   // 스테일 추천결과도 정리. validate()/generateSlots 를 createMeeting 과 그대로 공유.

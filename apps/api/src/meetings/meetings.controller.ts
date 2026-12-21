@@ -116,6 +116,18 @@ export class MeetingsController {
     return this.meetingsService.updateMeetingInfo(meetingId, req.user.id, body);
   }
 
+  // POST /api/meetings/:meetingId/invite-token — 초대 링크 재발급 (JWT + 모임장 소유, #63).
+  // 이전 링크는 즉시 무효. 새 링크가 담긴 모임 상세를 돌려준다.
+  @Post(':meetingId/invite-token')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  reissueInviteToken(
+    @Req() req: AuthenticatedRequest,
+    @Param('meetingId', ParseIntPipe) meetingId: number,
+  ): Promise<MeetingDetail> {
+    return this.meetingsService.reissueInviteToken(meetingId, req.user.id);
+  }
+
   // DELETE /api/meetings/:meetingId — 모임 삭제 (JWT + 모임장 소유). 봉투 200 + Empty.
   @Delete(':meetingId')
   @HttpCode(200)
