@@ -74,7 +74,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     return () => channel.close();
   }, [channelName]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (discardDraft = false) => {
     const p = loadParticipant(token);
     if (!p) {
       // 등록 안 한 브라우저면 초대 진입으로 되돌림
@@ -106,7 +106,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         key: draftKey(invite.meetingId, p.participantId),
         saved: myPicks,
       };
-      const initialPicks = restoreDraft(source, dayGroups);
+      // 새 후보를 직접 불러온 경우에만 임시 선택을 초기화한다. 조회 실패 시에는 보존한다.
+      const initialPicks = discardDraft ? myPicks : restoreDraft(source, dayGroups);
       setSlotsChanged(false);
       setLatest(null);
       setOtherSave(false);
@@ -559,7 +560,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         {slotsChanged && (
           <div role="alert">
             <p className="t-body2">후보 시간이 바뀌어 제출을 멈췄어요. 새로 불러오면 지금 선택한 내용은 초기화돼요.</p>
-            <Button outline onClick={() => void load()}>최신 후보 시간 불러오기</Button>
+            <Button outline onClick={() => void load(true)}>최신 후보 시간 불러오기</Button>
           </div>
         )}
         {latest && comparison && (
