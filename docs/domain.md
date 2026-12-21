@@ -15,12 +15,14 @@
 - **계산 시점**: 응답 제출 시 재계산 → `recommendation_results` 갱신. 조회 API는 계산하지 않고 저장된 결과만 반환.
 
 ### 비회원 참여 & 토큰 (두 토큰을 혼동하지 말 것)
-- `invite_token`: 모임 **접근**용. UUID/랜덤. 기본 만료 = 응답 마감일. 재발급 시 기존 토큰 비활성화.
-  - 만료는 **참여 마감**(등록·PIN 재접속)에만 적용한다. 결과 조회(`GET /api/invites/{token}` — 상태·확정 일정·인원)와 확정 일정 `.ics`(`GET /api/invites/{token}/calendar.ics`)는 마감 후에도 기간 제한 없이 링크로 볼 수 있다. 다른 참여자의 이름·개별 응답·추천 순위는 공개하지 않는다(ADR `0004`, #33).
-  - 응답 제출·수정은 `COLLECTING` 이고 마감 시각 전일 때만 가능하다(스케줄러 반영 전 틈 없이, #33).
-- `participant_edit_token`: 비회원 참여자의 **내 응답 수정**용. 클라이언트(localStorage)에 저장.
-- 식별은 기본적으로 닉네임이 아니라 `participant_id + edit_token` 기준. **동일 닉네임 허용**, 닉네임으로 덮어쓰지 않음. edit token 없으면 새 참여자로 등록.
-- **예외(참여 PIN 재접속, ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
+- `invite_token`은 모임의 초대 링크에 포함된다. **응답 마감은 결과 조회 기한과 별개다.** 모임장이 링크를 재발급하거나 기존 링크만 무효화하는 기능은 아직 없다(#63).
+  - 참여 등록·응답 제출 및 수정은 `COLLECTING` 상태에서 마감 시각 전까지만 가능하다. 마감 직후 최대 5분간 상태 전환이 늦어질 수 있어 프론트는 `responseDeadline`도 확인한다. 먼저 일정이 확정되면 그 즉시 수집이 끝난다.
+  - PIN 재접속 API는 초대의 참여 만료 시각(`inviteTokenExpiresAt`)을 확인한다. 조기 확정 시 화면에서는 재접속을 제공하지 않지만, API에서는 원래 마감 전까지 PIN으로 수정 토큰을 다시 받을 수 있다. 이때도 확정된 모임의 응답 변경은 불가능하다.
+  - 유효한 링크를 가진 사람은 로그인 없이 마감 후에도 기간 제한 없이 `GET /api/invites/{token}`으로 모임 정보, 모임장 닉네임, 참여·응답 인원, 확정 일정을 볼 수 있다. 다른 참여자의 이름, 개별 응답, 추천 순위는 공개하지 않는다.
+  - 확정된 모임의 일정은 `GET /api/invites/{token}/calendar.ics`로 받을 수 있다. 미확정이면 409 `MEETING_NOT_CONFIRMED`를 반환한다. [ADR 0004](decisions/0004-invite-link-result-view.md) 참고.
+- `participant_edit_token`은 비회원 본인의 응답을 수정하기 위한 별도 토큰이다. 기기에서 참여 정보를 지워도 제출된 응답과 초대 링크는 유지된다.
+- 참여자는 닉네임만으로 식별하거나 응답을 덮어쓰지 않는다. 비회원은 참여자 ID와 수정 토큰을 사용한다.
+- **참여 PIN 재접속(ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
 
 ### 모임 상태머신
 `DRAFT → COLLECTING → READY_TO_CONFIRM → CONFIRMED → CLOSED` (`MeetingStatus` in `@whenwe/types`)
