@@ -15,20 +15,23 @@
 - **계산 시점**: 응답 제출 시 재계산 → `recommendation_results` 갱신. 조회 API는 계산하지 않고 저장된 결과만 반환.
 
 ### 비회원 참여 & 토큰 (두 토큰을 혼동하지 말 것)
-- `invite_token`은 모임의 초대 링크에 포함된다. **응답 마감은 결과 조회 기한과 별개다.** 모임장이 링크를 재발급하거나 기존 링크만 무효화하는 기능은 아직 없다(#63).
+- `invite_token`은 모임의 초대 링크에 포함된다. **응답 마감은 결과 조회 기한과 별개다.** 모임장이 재발급(`POST /api/meetings/{id}/invite-token`)하면 기존 토큰은 즉시 무효 — 상태 무관, 만료 시각 유지. 참여자·응답·`participant_edit_token` 은 유지(다른 기기는 새 링크에서 닉네임+PIN 또는 로그인으로 찾음, 이미 등록된 원치 않는 참여자는 참여자 삭제로 정리), `meetings.version` 은 안 올림(#63).
   - 참여 등록·응답 제출 및 수정은 `COLLECTING` 상태에서 마감 시각 전까지만 가능하다. 마감 직후 최대 5분간 상태 전환이 늦어질 수 있어 프론트는 `responseDeadline`도 확인한다. 먼저 일정이 확정되면 그 즉시 수집이 끝난다.
   - PIN 재접속 API는 초대의 참여 만료 시각(`inviteTokenExpiresAt`)을 확인한다. 조기 확정 시 화면에서는 재접속을 제공하지 않지만, API에서는 원래 마감 전까지 PIN으로 수정 토큰을 다시 받을 수 있다. 이때도 확정된 모임의 응답 변경은 불가능하다.
   - 유효한 링크를 가진 사람은 로그인 없이 마감 후에도 기간 제한 없이 `GET /api/invites/{token}`으로 모임 정보, 모임장 닉네임, 참여·응답 인원, 확정 일정을 볼 수 있다. 다른 참여자의 이름, 개별 응답, 추천 순위는 공개하지 않는다.
+  - 응답 제출은 참여자별 버전(`participants.availability_version`)으로 낙관적 락을 건다. 조회한 버전(`expectedVersion`)과 다르면 409 `AVAILABILITY_CONFLICT` — 다른 기기에서 먼저 저장한 응답을 덮어쓰지 않는다. 제출한 slotId 가 이 모임에 없으면(후보 변경) 409 `SLOTS_CHANGED`. `expectedVersion` 은 FE 연동 전까지 선택(#68).
   - 확정된 모임의 일정은 `GET /api/invites/{token}/calendar.ics`로 받을 수 있다. 미확정이면 409 `MEETING_NOT_CONFIRMED`를 반환한다. [ADR 0004](decisions/0004-invite-link-result-view.md) 참고.
 - `participant_edit_token`은 비회원 본인의 응답을 수정하기 위한 별도 토큰이다. 기기에서 참여 정보를 지워도 제출된 응답과 초대 링크는 유지된다.
 - 참여자는 닉네임만으로 식별하거나 응답을 덮어쓰지 않는다. 비회원은 참여자 ID와 수정 토큰을 사용한다.
 - **참여 PIN 재접속(ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
+- 참여한 회원은 초대 링크 없이 `GET /api/meetings/{id}/participant-view`(JWT)로 모임 공개 정보(초대 링크 조회와 같은 형식)를, `.../availability/me`(Bearer)로 본인 응답을 본다. 참여자가 아니면(삭제된 참여자 포함) 존재를 숨기고 404 `MEETING_NOT_FOUND`(#71).
 
 ### 모임 상태머신
 `DRAFT → COLLECTING → READY_TO_CONFIRM → CONFIRMED → CLOSED` (`MeetingStatus` in `@whenwe/types`)
 - 상태별로 가능한 액션을 **서버에서 강제 제한**한다 (예: READY_TO_CONFIRM 이후 참여자 응답 수정 불가).
 - `response_deadline` 범위: **현재 < 마감 < 첫 후보 시작**(첫 후보 = (`dates` 중 가장 이른 날짜, 없으면 시작일)의 가능 시작 시각, KST). 생성·수정 모두 서버에서 검증(#49).
 - 모임 수정: 기간·시간대·소요 시간은 응답자 0명일 때만(슬롯 재생성). 제목·설명·응답 마감은 응답이 있어도 COLLECTING·마감 전이면 `PATCH /api/meetings/{id}/info`로 수정 가능, 재오픈 불가(ADR `0002`, #30).
+- 모임 수정 동시성: 전체 `PATCH /api/meetings/{id}`·부분 `.../info` 모두 모임 버전(`meetings.version`)으로 낙관적 락을 건다. 수정 성공마다 +1(참여자 증가는 무관). 상태(COLLECTING)·마감 전·버전을 한 번의 조건부 UPDATE 로 확인하고, 버전만 다르면 409 `MEETING_EDIT_CONFLICT`, 그 외 0건은 `MEETING_NOT_EDITABLE`. 전체 수정도 마감 후(스케줄러 전환 전 포함)에는 불가(재오픈 방지). ADR `0005`(#69).
 - `response_deadline` 경과 시 **스케줄러가 COLLECTING → READY_TO_CONFIRM 자동 전환**. **자동 확정은 하지 않음**(모임장이 수동 확정).
 - 시작 시각이 이미 지난 추천은 확정 불가 → 409 `RECOMMENDATION_ALREADY_STARTED`(#50).
 - 응답이 0건이면 추천은 빈 배열, 확정은 409 `NO_RESPONSES`(#29, Discussion #35).

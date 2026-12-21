@@ -306,15 +306,18 @@ paths:
       operationId: updateMeeting
       summary: 모임 수정 (모임장)
       description: |
-        수집 중(COLLECTING)이고 응답자가 한 명도 없을 때만 수정할 수 있다.
-        응답자가 있으면 409 RESPONSE_ALREADY_EXISTS, 수집 중이 아니면(마감 경과로
-        READY_TO_CONFIRM 전환·확정·마감) 409 MEETING_NOT_EDITABLE.
+        수집 중(COLLECTING)이고 응답 마감 전이며 응답자가 한 명도 없을 때만 수정할 수 있다.
+        응답자가 있으면 409 RESPONSE_ALREADY_EXISTS, 수집 중·마감 전이 아니면(마감 경과 —
+        스케줄러 전환 전 포함 — ·확정·마감) 409 MEETING_NOT_EDITABLE.
         생성과 동일 필드를 전체 교체하며, 날짜/시간/소요 변경에 따라 시간 슬롯이 재생성된다.
+        버전 검증(낙관적 락): GET 상세의 version 을 expectedVersion 으로 보내면, 그사이 다른 기기에서
+        전체·부분 수정이 먼저 저장된 경우 409 MEETING_EDIT_CONFLICT(아무것도 바뀌지 않음).
+        expectedVersion 은 현재 선택 — FE 연동 후 필수화 예정. 성공 응답의 version 은 증가한 값.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CreateMeetingRequest' }
+            schema: { $ref: '#/components/schemas/UpdateMeetingRequest' }
       responses:
         '200':
           description: 수정 성공
@@ -374,6 +377,7 @@ paths:
         (마감이 지난 모임을 다시 여는 재오픈은 불가).
         responseDeadline 은 현재 < 마감 < 첫 후보 시작이어야 하고(위반 시 400), 바꾸면 초대 링크 만료도 같이 갱신된다.
         기간·시간대·소요 시간 변경은 PATCH /api/meetings/{meetingId}(응답자 0명일 때만)를 쓴다.
+        버전 검증: 전체 수정과 같은 모임 version 을 쓴다. expectedVersion 이 다르면 409 MEETING_EDIT_CONFLICT.
       requestBody:
         required: true
         content:
@@ -399,6 +403,69 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+
+  /api/meetings/{meetingId}/invite-token:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    post:
+      tags: [Meetings]
+      operationId: reissueInviteToken
+      summary: 초대 링크 재발급 (모임장 — 이전 링크 무효화)
+      description: |
+        초대 토큰을 새로 만들어 이전 링크를 끊는다. 재발급 이후 들어온 요청부터 이전 토큰으로는 초대 조회·참여 등록·
+        닉네임+PIN 재접속·캘린더(.ics)가 모두 404 INVITE_TOKEN_INVALID. 모임 상태와 무관하게 가능하며 만료 시각(응답 마감)은 그대로.
+        참여자·제출한 응답·비회원 수정 토큰(X-Participant-Edit-Token)은 API 수준에서 유지된다 — 기기에 저장된 수정
+        토큰으로 계속 제출할 수 있다(클라이언트가 초대 토큰이 아닌 모임 ID 기준으로 저장해야 같은 기기에서 이어짐).
+        다른 기기의 비회원은 새 링크에서 닉네임+PIN으로, 회원은 새 링크에서 로그인하면 기존 참여가 이어진다.
+        이미 등록된 원치 않는 참여자는 재발급으로 정리되지 않으므로 참여자 삭제(수집 단계에서만)를 쓴다.
+        모임 내용 수정이 아니므로 version 은 바뀌지 않는다. 응답은 새 inviteUrl 이 담긴 모임 상세.
+      responses:
+        '200':
+          description: 재발급 성공
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MeetingDetail' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/meetings/{meetingId}/participant-view:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    get:
+      tags: [Meetings]
+      operationId: getMeetingForParticipant
+      summary: 참여한 회원용 모임 상세 (읽기 전용)
+      description: |
+        로그인한 회원이 참여자로 등록된 모임을 초대 링크 없이 조회한다(내 모임 목록의 참여 카드 → 상세).
+        응답은 초대 링크 조회(GET /api/invites/{inviteToken})와 같은 InvitePublic — 초대 링크·토큰,
+        모임장 관리 기능, 다른 참여자의 개별 응답은 포함하지 않는다.
+        본인 응답은 GET /api/meetings/{meetingId}/availability/me 를 Bearer 로 호출한다.
+        참여자가 아니면(모임장에게 삭제된 참여자, 참여자가 아닌 모임장 포함) 없는 모임과 같은 404 MEETING_NOT_FOUND.
+        모임장용 상세는 GET /api/meetings/{meetingId}(권한 검사 그대로).
+      responses:
+        '200':
+          description: 모임 공개 정보
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/InvitePublic' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
 
   /api/meetings/{meetingId}/participants:
@@ -807,6 +874,13 @@ paths:
         참여자가 슬롯별 가능/애매/불가를 제출한다. 같은 슬롯 재제출은 update.
         제출 후 추천 결과가 재계산된다. 응답 마감 이후에는 거부된다.
         인증: 회원은 Authorization Bearer(JWT), 비회원은 X-Participant-Edit-Token.
+        버전 검증(낙관적 락): `GET .../availability/me` 의 version 을 expectedVersion 으로 보내면,
+        그사이 다른 기기에서 저장돼 버전이 바뀐 경우 409 AVAILABILITY_CONFLICT 로 거절하고
+        기존 응답·추천은 바뀌지 않는다. 성공 시 새 version 을 돌려준다. expectedVersion 은 현재
+        선택(미전송 시 확인 없이 저장) — FE 연동 후 필수화 예정.
+        - 409 AVAILABILITY_CONFLICT: 오래된 버전 → 최신 응답 재조회 후 재제출
+        - 409 SLOTS_CHANGED: 이 모임에 없는 slotId(후보가 바뀜) → 후보 새로고침
+        - 409 RESPONSE_DEADLINE_PASSED: 응답 기간 아님
       security:
         - participantToken: []
         - bearerAuth: []
@@ -830,6 +904,7 @@ paths:
                         properties:
                           saved: { type: boolean }
                           updatedRecommendation: { type: boolean }
+                          version: { type: integer, description: 저장 후 응답 버전 }
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -1007,6 +1082,9 @@ components:
         - INVITE_TOKEN_EXPIRED
         - RESPONSE_DEADLINE_PASSED
         - AVAILABILITY_REQUIRED
+        - AVAILABILITY_CONFLICT
+        - MEETING_EDIT_CONFLICT
+        - SLOTS_CHANGED
         - MEETING_ALREADY_CONFIRMED
         - RESPONSE_ALREADY_EXISTS
         - MEETING_NOT_EDITABLE
@@ -1080,13 +1158,31 @@ components:
     # ── Meetings ──
     UpdateMeetingInfoRequest:
       type: object
-      minProperties: 1
+      # expectedVersion 외에 수정할 필드가 1개 이상 있어야 한다(없으면 400).
+      anyOf:
+        - required: [title]
+        - required: [description]
+        - required: [responseDeadline]
       properties:
+        expectedVersion: { $ref: '#/components/schemas/MeetingExpectedVersion' }
         title: { type: string, minLength: 1, maxLength: 100 }
         description: { type: [string, 'null'], maxLength: 500 }
         responseDeadline: { type: string, format: date-time }
       example:
         responseDeadline: '2026-05-31T12:00:00+09:00'
+
+    UpdateMeetingRequest:
+      allOf:
+        - $ref: '#/components/schemas/CreateMeetingRequest'
+        - type: object
+          properties:
+            expectedVersion: { $ref: '#/components/schemas/MeetingExpectedVersion' }
+
+    MeetingExpectedVersion:
+      type: integer
+      minimum: 0
+      maximum: 2147483647
+      description: 조회 시 받은 모임 버전(MeetingDetail.version). 현재 선택, FE 연동 후 필수화 예정.
 
     CreateMeetingRequest:
       type: object
@@ -1135,6 +1231,8 @@ components:
         participantCount: { type: integer }    # 전체 참여자 수
         respondedCount: { type: integer }       # 응답을 제출한 distinct 참여자 수(상태 무관, '가능' 수 아님)
         role: { $ref: '#/components/schemas/MeetingRole' }   # 내 역할(ORGANIZER|PARTICIPANT)
+        confirmedStartAt: { type: [string, 'null'], format: date-time }   # 미확정이면 null
+        confirmedEndAt: { type: [string, 'null'], format: date-time }
     MeetingDetail:
       allOf:
         - $ref: '#/components/schemas/MeetingSummary'
@@ -1145,8 +1243,7 @@ components:
             availableEndTime: { type: string }
             durationHours: { type: integer }
             inviteUrl: { type: string, format: uri }
-            confirmedStartAt: { type: [string, 'null'], format: date-time }
-            confirmedEndAt: { type: [string, 'null'], format: date-time }
+            version: { type: integer, description: '모임 수정 버전(초기값 0, 모임장 수정 성공마다 +1) — 수정 시 expectedVersion 으로 보냄' }
     ConfirmResult:
       type: object
       properties:
@@ -1158,6 +1255,7 @@ components:
     # ── Invites / Participants ──
     InvitePublic:
       type: object
+      description: 참여자에게 보이는 모임 공개 정보 — 초대 링크 조회와 참여한 회원용 상세(participant-view)가 공유. 초대 링크·토큰·개별 응답 없음.
       properties:
         meetingId: { type: integer }
         title: { type: string }
@@ -1256,6 +1354,11 @@ components:
       required: [participantId, items]
       properties:
         participantId: { type: integer }
+        expectedVersion:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 조회 시 받은 응답 버전(MyAvailability.version). 현재 선택, FE 연동 후 필수화 예정.
         items:
           type: array
           minItems: 1
@@ -1265,6 +1368,7 @@ components:
       properties:
         participantId: { type: integer }
         guestName: { type: string }
+        version: { type: integer, description: '응답 버전(초기값 0, 저장 성공마다 +1) — 제출 시 expectedVersion 으로 보냄' }
         items:
           type: array
           items: { $ref: '#/components/schemas/AvailabilityItem' }

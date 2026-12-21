@@ -20,6 +20,7 @@ import type {
   ConfirmMeetingRequest,
   ConfirmResult,
   CreateMeetingRequest,
+  InvitePublic,
   MeetingCreated,
   MeetingDetail,
   MeetingSummary,
@@ -68,6 +69,20 @@ export class MeetingsController {
     return this.meetingsService.getMeeting(meetingId, req.user.id);
   }
 
+  // GET /api/meetings/:meetingId/participant-view — 참여한 회원용 읽기 전용 상세(#71).
+  // 모임장용 상세(GET :meetingId)의 권한은 그대로 두고 별도 경로로 둔다.
+  @Get(':meetingId/participant-view')
+  @UseGuards(JwtAuthGuard)
+  getMeetingForParticipant(
+    @Req() req: AuthenticatedRequest,
+    @Param('meetingId', ParseIntPipe) meetingId: number,
+  ): Promise<InvitePublic> {
+    return this.meetingsService.getMeetingForParticipant(
+      meetingId,
+      req.user.id,
+    );
+  }
+
   // GET /api/meetings/:meetingId/participants — 참여자 목록 (JWT + 모임장 소유)
   @Get(':meetingId/participants')
   @UseGuards(JwtAuthGuard)
@@ -99,6 +114,18 @@ export class MeetingsController {
     @Body() body: UpdateMeetingInfoRequest,
   ): Promise<MeetingDetail> {
     return this.meetingsService.updateMeetingInfo(meetingId, req.user.id, body);
+  }
+
+  // POST /api/meetings/:meetingId/invite-token — 초대 링크 재발급 (JWT + 모임장 소유, #63).
+  // 이전 링크는 즉시 무효. 새 링크가 담긴 모임 상세를 돌려준다.
+  @Post(':meetingId/invite-token')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  reissueInviteToken(
+    @Req() req: AuthenticatedRequest,
+    @Param('meetingId', ParseIntPipe) meetingId: number,
+  ): Promise<MeetingDetail> {
+    return this.meetingsService.reissueInviteToken(meetingId, req.user.id);
   }
 
   // DELETE /api/meetings/:meetingId — 모임 삭제 (JWT + 모임장 소유). 봉투 200 + Empty.

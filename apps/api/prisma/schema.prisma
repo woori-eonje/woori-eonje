@@ -87,6 +87,8 @@ model Meeting {
   inviteTokenExpiresAt DateTime?       @map("invite_token_expires_at")
   confirmedStartAt     DateTime?       @map("confirmed_start_at")
   confirmedEndAt       DateTime?       @map("confirmed_end_at")
+  // 모임장 수정(전체·부분) 버전 — 낙관적 락(#69). 수정 성공마다 +1(참여자 증가 등은 무관).
+  version              Int             @default(0)
   createdAt            DateTime        @default(now()) @map("created_at")
   updatedAt            DateTime        @updatedAt @map("updated_at")
 
@@ -114,6 +116,8 @@ model Participant {
   pinHash             String?         @map("pin_hash")
   pinFailedAttempts   Int             @default(0) @map("pin_failed_attempts")
   pinLockedUntil      DateTime?       @map("pin_locked_until")
+  // 응답(가능시간) 스냅샷 버전 — 낙관적 락(#68). 제출이 성공할 때마다 +1.
+  availabilityVersion Int             @default(0) @map("availability_version")
   isRequired          Boolean         @default(false) @map("is_required")
   createdAt           DateTime        @default(now()) @map("created_at")
 

@@ -6,6 +6,7 @@ import {
   type ConfirmResult,
   type CreateMeetingRequest,
   ErrorCode,
+  type InvitePublic,
   MeetingCategory,
   type MeetingCreated,
   type MeetingDetail,
@@ -15,6 +16,7 @@ import {
   type Participant,
   type ParticipantsResponse,
   type UpdateMeetingInfoRequest,
+  type UpdateMeetingRequest,
   ParticipantWindowStatus,
   type RecommendationParticipantDetail,
   type SlotVoteDetail,
@@ -34,6 +36,8 @@ import {
   type IntervalClass,
 } from '../recommendations/recommendation.engine';
 import { RecommendationsService } from '../recommendations/recommendations.service';
+import { parseExpectedVersion } from '../common/expected-version';
+import { buildInvitePublic } from '../invites/invite-public';
 import { buildICS } from './ics';
 import { expandDateRange, generateSlots } from './slot-generation';
 
@@ -177,31 +181,78 @@ export class MeetingsService {
     };
   }
 
+  // GET /api/meetings/:meetingId/participant-view — 로그인한 참여자(회원)용 읽기 전용 상세(#71).
+  // 초대 링크를 잃어도 내 모임 목록에서 들어올 수 있게 한다. 초대 링크 조회와 같은 공개 정보만
+  // 주고(초대 링크·토큰·관리 기능·다른 참여자 응답 없음), 본인 응답은 GET .../availability/me(Bearer).
+  // 참여자가 아니면(삭제된 참여자 포함) 없는 모임과 같은 404 — 비참여자에게 추가 정보를 주지 않는다.
+  async getMeetingForParticipant(
+    meetingId: number,
+    userId: number,
+  ): Promise<InvitePublic> {
+    const meeting = await this.prisma.meeting.findFirst({
+      where: { id: meetingId, participants: { some: { userId } } },
+      include: { owner: { select: { nickname: true } } },
+    });
+    if (!meeting) {
+      throw meetingNotFound();
+    }
+    return buildInvitePublic(this.prisma, meeting);
+  }
+
+  // POST /api/meetings/:meetingId/invite-token — JWT + 모임장 소유. 초대 링크 재발급(#63).
+  // 초대 토큰만 새로 만들어 이전 링크(조회·참여·PIN 재접속·캘린더 — 모두 토큰으로 모임을 찾음)를
+  // 끊는다. 참여자·응답·수정 토큰은 그대로 둔다: 유출 위험은 링크이고 수정 토큰은 링크에 없는
+  // 기기별 비밀이라서. 다른 기기의 비회원은 새 링크에서 닉네임+PIN, 회원은 로그인으로 다시 찾는다.
+  // 상태와 무관하게 허용(마감·확정 후에도 링크로 결과를 볼 수 있어서, ADR 0004), 만료 시각은 그대로.
+  // 모임 내용 수정이 아니므로 version 은 올리지 않는다(수정 화면이 거짓 충돌을 받지 않게).
+  async reissueInviteToken(
+    meetingId: number,
+    userId: number,
+  ): Promise<MeetingDetail> {
+    const meeting = await this.prisma.meeting.findUnique({
+      where: { id: meetingId },
+      select: { id: true, ownerId: true },
+    });
+    assertMeetingOwner(meeting, userId);
+
+    // 소유자 조건부 UPDATE — 사전 검증 뒤 모임이 삭제됐으면 0건 → 404(500 대신).
+    const { count } = await this.prisma.meeting.updateMany({
+      where: { id: meetingId, ownerId: userId },
+      data: { inviteToken: randomUUID() },
+    });
+    if (count === 0) {
+      throw meetingNotFound();
+    }
+
+    return this.getMeeting(meetingId, userId);
+  }
+
   // PATCH /api/meetings/:meetingId — JWT + 모임장 소유. 응답자 0명일 때만 수정 허용.
   // 생성과 동일 필드를 전체 교체하고, 슬롯을 재생성한다(응답자 0명이라 보존할 가용성 없음).
   // 스테일 추천결과도 정리. validate()/generateSlots 를 createMeeting 과 그대로 공유.
   async updateMeeting(
     meetingId: number,
     userId: number,
-    body: CreateMeetingRequest,
+    body: UpdateMeetingRequest,
   ): Promise<MeetingDetail> {
     const meeting = await this.prisma.meeting.findUnique({
       where: { id: meetingId },
-      select: { id: true, ownerId: true, status: true },
+      select: { id: true, ownerId: true, status: true, responseDeadline: true },
     });
     assertMeetingOwner(meeting, userId);
 
-    // 수정은 수집 중(COLLECTING)일 때만 — 도메인의 "상태별 액션 강제 제한".
-    // 마감이 지나 READY_TO_CONFIRM 으로 전환됐거나 확정/마감된 모임은 응답자 0명이어도
-    // 수정 불가(종료된 모임을 미래 마감으로 재오픈하는 것을 막는다).
-    if (meeting.status !== MeetingStatus.COLLECTING) {
-      throw new DomainException(
-        ErrorCode.MEETING_NOT_EDITABLE,
-        HttpStatus.CONFLICT,
-        '수집 중인 모임만 수정할 수 있습니다.',
-      );
+    // 수정은 수집 중(COLLECTING)이고 마감 전일 때만 — 도메인의 "상태별 액션 강제 제한".
+    // 마감이 지났거나(스케줄러 전환 전 포함) 확정/마감된 모임은 응답자 0명이어도
+    // 수정 불가(종료된 모임을 미래 마감으로 재오픈하는 것을 막는다). /info 와 같은 사전 체크이며,
+    // 원자적 보장은 아래 조건부 UPDATE 가 맡는다(여기는 응답 코드를 정확히 하기 위함).
+    if (
+      meeting.status !== MeetingStatus.COLLECTING ||
+      meeting.responseDeadline.getTime() <= Date.now()
+    ) {
+      throw this.meetingInfoNotEditable();
     }
 
+    const expectedVersion = parseExpectedVersion(body?.expectedVersion);
     const input = this.validate(body);
     const [startHour] = input.availableStartTime.split(':').map(Number);
     const [endHour] = input.availableEndTime.split(':').map(Number);
@@ -226,9 +277,13 @@ export class MeetingsService {
         );
       }
 
-      await tx.meeting.update({
-        where: { id: meetingId },
+      // 상태·마감·버전 조건부 UPDATE(#69) — 확인과 갱신이 한 문장이라 원자적이다. 다른 기기의
+      // 수정(전체·부분)이 먼저 커밋됐거나, 마감이 지났거나(스케줄러 전환 전이라도) 확정됐으면
+      // 0건 → 롤백 + 409. 마감 조건은 지난 모임을 미래 마감으로 되살리는 재오픈도 막는다.
+      const { count } = await tx.meeting.updateMany({
+        where: this.editableWhere(meetingId, expectedVersion),
         data: {
+          version: { increment: 1 },
           title: input.title,
           description: input.description,
           category: input.category,
@@ -242,6 +297,9 @@ export class MeetingsService {
           inviteTokenExpiresAt: responseDeadline,
         },
       });
+      if (count === 0) {
+        throw await this.editRejection(tx, meetingId, expectedVersion);
+      }
       // 슬롯 전면 재생성(응답자 0명이라 cascade 로 지워질 가용성 행이 없음).
       await tx.availabilitySlot.deleteMany({ where: { meetingId } });
       await tx.availabilitySlot.createMany({
@@ -281,6 +339,7 @@ export class MeetingsService {
     if (!body || typeof body !== 'object') {
       throw new BadRequestException('요청 본문이 올바르지 않습니다.');
     }
+    const expectedVersion = parseExpectedVersion(body.expectedVersion);
 
     const data: {
       title?: string;
@@ -317,18 +376,15 @@ export class MeetingsService {
       );
     }
 
-    // 상태·마감 조건부 UPDATE — 사전 체크 이후 스케줄러가 READY_TO_CONFIRM 으로
-    // 바꿨거나 마감이 이미 지났으면(스케줄러 전환 전이라도) 0건 → 409.
+    // 상태·마감·버전 조건부 UPDATE — 사전 체크 이후 스케줄러가 READY_TO_CONFIRM 으로
+    // 바꿨거나 마감이 이미 지났으면(스케줄러 전환 전이라도) 0건 → 409. expectedVersion 이
+    // 있으면 다른 기기의 수정이 먼저 커밋된 경우도 0건(#69).
     const { count } = await this.prisma.meeting.updateMany({
-      where: {
-        id: meetingId,
-        status: MeetingStatus.COLLECTING,
-        responseDeadline: { gt: new Date() },
-      },
-      data,
+      where: this.editableWhere(meetingId, expectedVersion),
+      data: { ...data, version: { increment: 1 } },
     });
     if (count === 0) {
-      throw this.meetingInfoNotEditable();
+      throw await this.editRejection(this.prisma, meetingId, expectedVersion);
     }
 
     return this.getMeeting(meetingId, userId);
@@ -340,6 +396,45 @@ export class MeetingsService {
       HttpStatus.CONFLICT,
       '수집 중이고 응답 마감 전인 모임만 수정할 수 있습니다.',
     );
+  }
+
+  // 모임 수정(전체·부분) 공통 조건: 수집 중 + 마감 전 + (보냈으면) 같은 버전.
+  private editableWhere(meetingId: number, expectedVersion?: number) {
+    return {
+      id: meetingId,
+      status: MeetingStatus.COLLECTING,
+      responseDeadline: { gt: new Date() },
+      ...(expectedVersion !== undefined && { version: expectedVersion }),
+    };
+  }
+
+  // 조건부 UPDATE 가 0건일 때 이유를 가린다. 아직 수정 가능한 상태인데 버전만 다르면 다른
+  // 기기의 수정이 먼저 저장된 것(409 MEETING_EDIT_CONFLICT → FE 가 최신 상세를 다시 불러옴).
+  // 그 외(마감·확정 등)는 기존과 같은 MEETING_NOT_EDITABLE. 분류용 재조회라 원자성은 필요 없다.
+  private async editRejection(
+    db: Pick<PrismaService, 'meeting'>,
+    meetingId: number,
+    expectedVersion: number | undefined,
+  ): Promise<DomainException> {
+    if (expectedVersion !== undefined) {
+      const current = await db.meeting.findUnique({
+        where: { id: meetingId },
+        select: { status: true, responseDeadline: true, version: true },
+      });
+      if (
+        current &&
+        current.status === MeetingStatus.COLLECTING &&
+        current.responseDeadline.getTime() > Date.now() &&
+        current.version !== expectedVersion
+      ) {
+        return new DomainException(
+          ErrorCode.MEETING_EDIT_CONFLICT,
+          HttpStatus.CONFLICT,
+          '다른 기기에서 모임이 먼저 수정되었습니다. 최신 내용을 확인한 뒤 다시 저장해 주세요.',
+        );
+      }
+    }
+    return this.meetingInfoNotEditable();
   }
 
   // GET /api/meetings — JWT 필요. 내가 만든 모임(ORGANIZER) + 회원으로 참여한 모임(PARTICIPANT).
@@ -362,6 +457,8 @@ export class MeetingsService {
         endDate: true,
         responseDeadline: true,
         ownerId: true,
+        confirmedStartAt: true,
+        confirmedEndAt: true,
         _count: { select: { participants: true } },
       },
     });
@@ -398,6 +495,10 @@ export class MeetingsService {
       // 내가 owner 면 ORGANIZER, 아니면 참여자(PARTICIPANT). 둘 다면 owner 우선.
       role:
         m.ownerId === userId ? MeetingRole.ORGANIZER : MeetingRole.PARTICIPANT,
+      confirmedStartAt: m.confirmedStartAt
+        ? m.confirmedStartAt.toISOString()
+        : null,
+      confirmedEndAt: m.confirmedEndAt ? m.confirmedEndAt.toISOString() : null,
     }));
   }
 
@@ -431,6 +532,7 @@ export class MeetingsService {
       availableEndTime: meeting.availableEndTime,
       durationHours: meeting.durationHours,
       inviteUrl: `${webBaseUrl}/invite/${meeting.inviteToken}`,
+      version: meeting.version,
       confirmedStartAt: meeting.confirmedStartAt
         ? meeting.confirmedStartAt.toISOString()
         : null,
