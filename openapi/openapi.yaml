@@ -1135,6 +1135,8 @@ components:
         participantCount: { type: integer }    # 전체 참여자 수
         respondedCount: { type: integer }       # 응답을 제출한 distinct 참여자 수(상태 무관, '가능' 수 아님)
         role: { $ref: '#/components/schemas/MeetingRole' }   # 내 역할(ORGANIZER|PARTICIPANT)
+        confirmedStartAt: { type: [string, 'null'], format: date-time }   # 미확정이면 null
+        confirmedEndAt: { type: [string, 'null'], format: date-time }
     MeetingDetail:
       allOf:
         - $ref: '#/components/schemas/MeetingSummary'
@@ -1145,8 +1147,6 @@ components:
             availableEndTime: { type: string }
             durationHours: { type: integer }
             inviteUrl: { type: string, format: uri }
-            confirmedStartAt: { type: [string, 'null'], format: date-time }
-            confirmedEndAt: { type: [string, 'null'], format: date-time }
     ConfirmResult:
       type: object
       properties:

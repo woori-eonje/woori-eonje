@@ -899,3 +899,81 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
     ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
   });
 });
+
+describe('MeetingsService.listMyMeetings — 확정 시각(#70)', () => {
+  const OWNER_ID = 1;
+  const MEMBER_ID = 2;
+  const base = {
+    title: '송년회',
+    category: MeetingCategory.FRIEND,
+    startDate: new Date('2026-12-20T00:00:00Z'),
+    endDate: new Date('2026-12-22T00:00:00Z'),
+    responseDeadline: new Date('2026-12-19T14:59:00Z'),
+    ownerId: OWNER_ID,
+    _count: { participants: 3 },
+  };
+  const rows = [
+    {
+      ...base,
+      id: 1,
+      status: MeetingStatus.CONFIRMED,
+      confirmedStartAt: new Date('2026-12-20T10:00:00Z'),
+      confirmedEndAt: new Date('2026-12-20T12:00:00Z'),
+    },
+    {
+      ...base,
+      id: 2,
+      status: MeetingStatus.COLLECTING,
+      confirmedStartAt: null,
+      confirmedEndAt: null,
+    },
+  ];
+
+  function makeService() {
+    const findMany = jest.fn().mockResolvedValue(rows);
+    const prisma = {
+      meeting: { findMany },
+      participantAvailability: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+    const service = new MeetingsService(
+      prisma,
+      {} as unknown as RecommendationsService,
+    );
+    return { service, findMany };
+  }
+
+  it.each([
+    ['모임장', OWNER_ID, 'ORGANIZER'],
+    ['참여한 회원', MEMBER_ID, 'PARTICIPANT'],
+  ])(
+    '%s 목록에 확정 시각이 ISO 로, 미확정이면 null 로 담긴다',
+    async (_label, userId, role) => {
+      const { service, findMany } = makeService();
+
+      const list = await service.listMyMeetings(userId);
+
+      expect(list[0]).toMatchObject({
+        role,
+        confirmedStartAt: '2026-12-20T10:00:00.000Z',
+        confirmedEndAt: '2026-12-20T12:00:00.000Z',
+      });
+      expect(list[1]).toMatchObject({
+        confirmedStartAt: null,
+        confirmedEndAt: null,
+      });
+      // 기존 목록 조건(내가 만든 모임 + 회원으로 참여한 모임)은 그대로.
+      const arg = (
+        findMany.mock.calls[0] as [
+          { where: unknown; select: Record<string, unknown> },
+        ]
+      )[0];
+      expect(arg.where).toEqual({
+        OR: [{ ownerId: userId }, { participants: { some: { userId } } }],
+      });
+      expect(arg.select).toMatchObject({
+        confirmedStartAt: true,
+        confirmedEndAt: true,
+      });
+    },
+  );
+});
