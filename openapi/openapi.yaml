@@ -310,9 +310,9 @@ paths:
         응답자가 있으면 409 RESPONSE_ALREADY_EXISTS, 수집 중·마감 전이 아니면(마감 경과 —
         스케줄러 전환 전 포함 — ·확정·마감) 409 MEETING_NOT_EDITABLE.
         생성과 동일 필드를 전체 교체하며, 날짜/시간/소요 변경에 따라 시간 슬롯이 재생성된다.
-        버전 검증(낙관적 락): GET 상세의 version 을 expectedVersion 으로 보내면, 그사이 다른 기기에서
+        버전 검증(낙관적 락): GET 상세의 version 을 expectedVersion 으로 보낸다. 그사이 다른 기기에서
         전체·부분 수정이 먼저 저장된 경우 409 MEETING_EDIT_CONFLICT(아무것도 바뀌지 않음).
-        expectedVersion 은 현재 선택 — FE 연동 후 필수화 예정. 성공 응답의 version 은 증가한 값.
+        expectedVersion 은 필수(없으면 400). 성공 응답의 version 은 증가한 값.
       requestBody:
         required: true
         content:
@@ -377,7 +377,7 @@ paths:
         (마감이 지난 모임을 다시 여는 재오픈은 불가).
         responseDeadline 은 현재 < 마감 < 첫 후보 시작이어야 하고(위반 시 400), 바꾸면 초대 링크 만료도 같이 갱신된다.
         기간·시간대·소요 시간 변경은 PATCH /api/meetings/{meetingId}(응답자 0명일 때만)를 쓴다.
-        버전 검증: 전체 수정과 같은 모임 version 을 쓴다. expectedVersion 이 다르면 409 MEETING_EDIT_CONFLICT.
+        버전 검증: 전체 수정과 같은 모임 version 을 쓴다. expectedVersion 은 필수(없으면 400), 다르면 409 MEETING_EDIT_CONFLICT.
       requestBody:
         required: true
         content:
@@ -874,10 +874,9 @@ paths:
         참여자가 슬롯별 가능/애매/불가를 제출한다. 같은 슬롯 재제출은 update.
         제출 후 추천 결과가 재계산된다. 응답 마감 이후에는 거부된다.
         인증: 회원은 Authorization Bearer(JWT), 비회원은 X-Participant-Edit-Token.
-        버전 검증(낙관적 락): `GET .../availability/me` 의 version 을 expectedVersion 으로 보내면,
+        버전 검증(낙관적 락): `GET .../availability/me` 의 version 을 expectedVersion 으로 보낸다.
         그사이 다른 기기에서 저장돼 버전이 바뀐 경우 409 AVAILABILITY_CONFLICT 로 거절하고
-        기존 응답·추천은 바뀌지 않는다. 성공 시 새 version 을 돌려준다. expectedVersion 은 현재
-        선택(미전송 시 확인 없이 저장) — FE 연동 후 필수화 예정.
+        기존 응답·추천은 바뀌지 않는다. 성공 시 새 version 을 돌려준다. expectedVersion 은 필수(없으면 400).
         - 409 AVAILABILITY_CONFLICT: 오래된 버전 → 최신 응답 재조회 후 재제출
         - 409 SLOTS_CHANGED: 이 모임에 없는 slotId(후보가 바뀜) → 후보 새로고침
         - 409 RESPONSE_DEADLINE_PASSED: 응답 기간 아님
@@ -1158,6 +1157,7 @@ components:
     # ── Meetings ──
     UpdateMeetingInfoRequest:
       type: object
+      required: [expectedVersion]
       # expectedVersion 외에 수정할 필드가 1개 이상 있어야 한다(없으면 400).
       anyOf:
         - required: [title]
@@ -1169,12 +1169,14 @@ components:
         description: { type: [string, 'null'], maxLength: 500 }
         responseDeadline: { type: string, format: date-time }
       example:
+        expectedVersion: 0
         responseDeadline: '2026-05-31T12:00:00+09:00'
 
     UpdateMeetingRequest:
       allOf:
         - $ref: '#/components/schemas/CreateMeetingRequest'
         - type: object
+          required: [expectedVersion]
           properties:
             expectedVersion: { $ref: '#/components/schemas/MeetingExpectedVersion' }
 
@@ -1182,7 +1184,7 @@ components:
       type: integer
       minimum: 0
       maximum: 2147483647
-      description: 조회 시 받은 모임 버전(MeetingDetail.version). 현재 선택, FE 연동 후 필수화 예정.
+      description: 조회 시 받은 모임 버전(MeetingDetail.version). 필수.
 
     CreateMeetingRequest:
       type: object
@@ -1351,14 +1353,14 @@ components:
         status: { $ref: '#/components/schemas/AvailabilityStatus' }
     SubmitAvailabilityRequest:
       type: object
-      required: [participantId, items]
+      required: [participantId, expectedVersion, items]
       properties:
         participantId: { type: integer }
         expectedVersion:
           type: integer
           minimum: 0
           maximum: 2147483647
-          description: 조회 시 받은 응답 버전(MyAvailability.version). 현재 선택, FE 연동 후 필수화 예정.
+          description: 조회 시 받은 응답 버전(MyAvailability.version). 필수.
         items:
           type: array
           minItems: 1
