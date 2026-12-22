@@ -195,17 +195,17 @@ export interface CreateMeetingRequest {
 // 응답자가 0명일 때만 허용되며, 날짜/시간/소요 변경 시 슬롯이 재생성된다.
 export interface UpdateMeetingRequest extends CreateMeetingRequest {
   /**
-   * 조회 시 받은 모임 버전(MeetingDetail.version). 보내면 그사이 다른 기기에서 수정돼 버전이
-   * 바뀐 경우 409 MEETING_EDIT_CONFLICT. 현재는 선택 — FE 연동 후 필수화 예정.
+   * 필수 — 조회 시 받은 모임 버전(MeetingDetail.version). 그사이 다른 기기에서 수정돼 버전이
+   * 바뀌었으면 409 MEETING_EDIT_CONFLICT. 없으면 400.
    */
-  expectedVersion?: number;
+  expectedVersion: number;
 }
 
 // 모임 기본 정보 수정(PATCH /api/meetings/{meetingId}/info) — 슬롯과 무관한 필드만.
 // 응답이 있어도 수집 중(COLLECTING)이고 마감 전이면 허용. 보낸 필드만 바뀐다(최소 1개).
 export interface UpdateMeetingInfoRequest {
-  /** 조회 시 받은 모임 버전 — UpdateMeetingRequest.expectedVersion 과 같은 규칙 */
-  expectedVersion?: number;
+  /** 필수 — 조회 시 받은 모임 버전. UpdateMeetingRequest.expectedVersion 과 같은 규칙 */
+  expectedVersion: number;
   /** 1~100자 */
   title?: string;
   /** ~500자, null 이면 비움 */
@@ -402,11 +402,10 @@ export interface AvailabilityItem {
 export interface SubmitAvailabilityRequest {
   participantId: number;
   /**
-   * 조회 시 받은 응답 버전(MyAvailability.version). 보내면 서버 버전과 다를 때 409
-   * AVAILABILITY_CONFLICT 로 거절된다(다른 기기의 저장을 덮어쓰지 않음). 현재는 선택 —
-   * FE 연동 후 필수화 예정.
+   * 필수 — 조회 시 받은 응답 버전(MyAvailability.version). 서버 버전과 다르면 409
+   * AVAILABILITY_CONFLICT 로 거절된다(다른 기기의 저장을 덮어쓰지 않음). 없으면 400.
    */
-  expectedVersion?: number;
+  expectedVersion: number;
   items: AvailabilityItem[];
 }
 

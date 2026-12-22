@@ -136,18 +136,12 @@ export class AvailabilityService {
     //  ⓪ 버전 확인 + 증가(낙관적 락, #68) → ① 이번에 빠진 기존 슬롯 삭제 → ② 제출분 upsert.
     // ⓪ 은 조건부 UPDATE 한 번이라 확인과 증가가 원자적이고, 조건이 안 맞으면 P2025 로 배치 전체가
     // 롤백된다. 같은 참여자의 동시 제출은 이 행의 잠금에서 줄을 서고, 뒤 요청은 바뀐 버전으로 조건을
-    // 다시 평가해 거절된다 — 먼저 저장된 응답을 덮어쓰지 않는다. expectedVersion 이 없으면
-    // (FE 연동 전) 확인 없이 증가만 한다(같은 참여자 제출은 여전히 행 잠금으로 직렬화).
+    // 다시 평가해 거절된다 — 먼저 저장된 응답을 덮어쓰지 않는다.
     let version: number;
     try {
       const [bumped] = await this.prisma.$transaction([
         this.prisma.participant.update({
-          where: {
-            id: participant.id,
-            ...(expectedVersion !== undefined && {
-              availabilityVersion: expectedVersion,
-            }),
-          },
+          where: { id: participant.id, availabilityVersion: expectedVersion },
           data: { availabilityVersion: { increment: 1 } },
           select: { availabilityVersion: true },
         }),

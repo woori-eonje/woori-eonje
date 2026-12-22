@@ -4,7 +4,11 @@ import {
   MeetingStatus,
   ParticipantType,
 } from '@whenwe/types';
-import type { CreateMeetingRequest } from '@whenwe/types';
+import type {
+  CreateMeetingRequest,
+  UpdateMeetingInfoRequest,
+  UpdateMeetingRequest,
+} from '@whenwe/types';
 import { MeetingsService } from './meetings.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RecommendationsService } from '../recommendations/recommendations.service';
@@ -737,6 +741,7 @@ interface InfoUpdateArg {
 
 interface InfoMeetingRow extends FakeMeetingRowWithStatus {
   responseDeadline: Date;
+  version: number;
 }
 
 function makeInfoFakePrisma(
@@ -770,6 +775,7 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
     ownerId: OWNER_ID,
     status: MeetingStatus.COLLECTING,
     responseDeadline: new Date(Date.now() + 24 * HOUR),
+    version: 0,
   };
   const setup = (meeting: InfoMeetingRow = collecting, updatedCount = 1) => {
     const fake = makeInfoFakePrisma(meeting, firstSlot, updatedCount);
@@ -789,6 +795,7 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
 
     await expect(
       service.updateMeetingInfo(1, OWNER_ID, {
+        expectedVersion: 0,
         title: '  새 제목 ',
         description: null,
         responseDeadline: deadline,
@@ -815,6 +822,7 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
     const { service, findFirstSlot } = setup();
 
     await service.updateMeetingInfo(1, OWNER_ID, {
+      expectedVersion: 0,
       responseDeadline: new Date(firstSlot.getTime() - HOUR).toISOString(),
     });
 
@@ -831,11 +839,15 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
 
     await expect(
       service.updateMeetingInfo(1, OWNER_ID, {
+        expectedVersion: 0,
         responseDeadline: new Date(Date.now() - HOUR).toISOString(),
       }),
     ).rejects.toThrow('응답 마감은 현재 시각 이후여야 합니다.');
     await expect(
-      service.updateMeetingInfo(1, OWNER_ID, { title: '   ' }),
+      service.updateMeetingInfo(1, OWNER_ID, {
+        expectedVersion: 0,
+        title: '   ',
+      }),
     ).rejects.toThrow('제목은 1~100자여야 합니다.');
     expect(updateMany).not.toHaveBeenCalled();
   });
@@ -847,7 +859,7 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
     });
 
     await expect(
-      service.updateMeetingInfo(1, OWNER_ID, { title: '' }),
+      service.updateMeetingInfo(1, OWNER_ID, { expectedVersion: 0, title: '' }),
     ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
     expect(updateMany).not.toHaveBeenCalled();
   });
@@ -855,7 +867,10 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
   it('보낸 필드만 바꾼다(제목만 보내면 마감·슬롯 조회 없음)', async () => {
     const { service, updateMany, findFirstSlot } = setup();
 
-    await service.updateMeetingInfo(1, OWNER_ID, { title: '제목만' });
+    await service.updateMeetingInfo(1, OWNER_ID, {
+      expectedVersion: 0,
+      title: '제목만',
+    });
 
     expect(updateMany.mock.calls[0][0].data).toEqual({
       title: '제목만',
@@ -869,6 +884,7 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
 
     await expect(
       service.updateMeetingInfo(1, OWNER_ID, {
+        expectedVersion: 0,
         responseDeadline: firstSlot.toISOString(),
       }),
     ).rejects.toThrow('응답 마감은 첫 후보 시간이 시작되기 전이어야 합니다.');
@@ -878,9 +894,9 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
   it('수정할 필드가 하나도 없으면 400', async () => {
     const { service } = setup();
 
-    await expect(service.updateMeetingInfo(1, OWNER_ID, {})).rejects.toThrow(
-      '수정할 항목이 없습니다.',
-    );
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, { expectedVersion: 0 }),
+    ).rejects.toThrow('수정할 항목이 없습니다.');
   });
 
   it('수집 중이 아니면 409(MEETING_NOT_EDITABLE)', async () => {
@@ -890,7 +906,10 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
     });
 
     await expect(
-      service.updateMeetingInfo(1, OWNER_ID, { title: 'x' }),
+      service.updateMeetingInfo(1, OWNER_ID, {
+        expectedVersion: 0,
+        title: 'x',
+      }),
     ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
     expect(updateMany).not.toHaveBeenCalled();
   });
@@ -899,7 +918,10 @@ describe('MeetingsService.updateMeetingInfo — 제목·설명·마감만 수정
     const { service } = setup(collecting, 0);
 
     await expect(
-      service.updateMeetingInfo(1, OWNER_ID, { title: 'x' }),
+      service.updateMeetingInfo(1, OWNER_ID, {
+        expectedVersion: 0,
+        title: 'x',
+      }),
     ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
   });
 });
@@ -1219,12 +1241,19 @@ describe('MeetingsService — 모임 수정 버전 검증(#69)', () => {
     ).rejects.toMatchObject({ code: 'MEETING_NOT_EDITABLE' });
   });
 
-  it('버전 없이 보내도(프론트 연동 전) 저장되고 버전은 오른다', async () => {
-    const { service, row } = setup();
+  it('expectedVersion 이 없으면(필수화 이후) 부분·전체 수정 모두 400 이고 바뀌지 않는다', async () => {
+    const { service, row, slotsRegenerated } = setup();
 
-    await service.updateMeetingInfo(1, OWNER_ID, { title: '버전 없이' });
-
-    expect(row).toMatchObject({ title: '버전 없이', version: 4 });
+    await expect(
+      service.updateMeetingInfo(1, OWNER_ID, {
+        title: '버전 없이',
+      } as unknown as UpdateMeetingInfoRequest),
+    ).rejects.toThrow('expectedVersion 이 필요합니다');
+    await expect(
+      service.updateMeeting(1, OWNER_ID, makeBody(1) as UpdateMeetingRequest),
+    ).rejects.toThrow('expectedVersion 이 필요합니다');
+    expect(row).toMatchObject({ title: '원래 제목', version: 3 });
+    expect(slotsRegenerated()).toBe(0);
   });
 
   it.each([['1'], [-1], [1.5], [null], [2147483648]])(

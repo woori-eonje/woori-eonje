@@ -2,6 +2,7 @@ import { AvailabilityService } from './availability.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RecommendationsService } from '../recommendations/recommendations.service';
 import type { JwtService } from '@nestjs/jwt';
+import type { SubmitAvailabilityRequest } from '@whenwe/types';
 
 // submitAvailability 의 빈 배열 차단만 검증하는 최소 가짜 Prisma.
 // authenticateParticipant(비회원 edit-token 경로) + meeting 조회만 필요하다.
@@ -72,6 +73,7 @@ describe('AvailabilityService.submitAvailability — 빈 응답 제출 차단', 
     await expect(
       service.submitAvailability(1, 'edit-token-abc', undefined, {
         participantId: 10,
+        expectedVersion: 0,
         items: [],
       }),
     ).rejects.toMatchObject({ code: 'AVAILABILITY_REQUIRED' });
@@ -100,6 +102,7 @@ describe('AvailabilityService.submitAvailability — 빈 응답 제출 차단', 
     await expect(
       service.submitAvailability(1, 'edit-token-abc', undefined, {
         participantId: 10,
+        expectedVersion: 0,
         items: [],
       }),
     ).rejects.toMatchObject({ code: 'AVAILABILITY_REQUIRED' });
@@ -394,16 +397,18 @@ describe('AvailabilityService — 응답 버전 검증(#68)', () => {
     expect(saved()).toHaveLength(2);
   });
 
-  it('버전 없이 제출해도(프론트 연동 전) 저장되고 버전은 올라간다', async () => {
+  it('expectedVersion 이 없으면(필수화 이후) 400 이고 저장·버전 변화 없음', async () => {
     const rows = [guest(10, 2)];
-    const { service } = setup(rows);
+    const { service, saved } = setup(rows);
 
     await expect(
       service.submitAvailability(1, 'tok-10', undefined, {
         participantId: 10,
         items: items(101),
-      }),
-    ).resolves.toMatchObject({ saved: true, version: 3 });
+      } as unknown as SubmitAvailabilityRequest),
+    ).rejects.toThrow('expectedVersion 이 필요합니다');
+    expect(saved()).toEqual([]);
+    expect(rows[0].availabilityVersion).toBe(2);
   });
 
   it.each([['1'], [-1], [1.5], [null], [2147483648]])(
