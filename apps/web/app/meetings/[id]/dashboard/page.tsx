@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
 import { Logo, Button, StatusPill } from "@/components/primitives";
+import { InviteRenewal, useInviteSync } from "@/components/meeting/InviteRenewal";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
 import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, confirmMeeting, getAggregate, getVoteDetails, listParticipants, setParticipantRequired, deleteParticipant } from "@/lib/meetings";
@@ -182,8 +183,17 @@ function AppHeader() {
 /* ══════════════════════════════════════════════════════
    미팅 히어로 스트립
 ══════════════════════════════════════════════════════ */
-function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; onUpdated?: (m: MeetingDetail) => void }) {
+function MeetingHero({ meeting, onUpdated, onRenew }: {
+  meeting: MeetingDetail;
+  onUpdated: (m: MeetingDetail) => void;
+  onRenew: (m: MeetingDetail) => void;
+}) {
   const [copied, setCopied] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  useInviteSync(meeting.meetingId, meeting.inviteUrl, url => {
+    setCopied(false);
+    onRenew({ ...meeting, inviteUrl: url });
+  }, false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const handleCopy = async () => {
     if (!meeting?.inviteUrl) return;
@@ -275,7 +285,7 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
             onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
         )}
         {meeting?.inviteUrl && (
-        <button onClick={handleCopy} style={{
+        <button disabled={renewing} onClick={handleCopy} style={{
           height: 44, padding: "0 18px", borderRadius: 14,
           border: "1px solid var(--color-primary)", background: "#fff",
           color: "var(--color-primary)", fontFamily: "inherit",
@@ -287,7 +297,12 @@ function MeetingHero({ meeting, onUpdated }: { meeting: MeetingDetail | null; on
           <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
         </button>
         )}
-        {meeting && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
+        <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={m => {
+          setCopied(false);
+          setCopyError(null);
+          onRenew(m);
+        }} />
+        {meeting.status !== "CLOSED" && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
         {meeting?.inviteUrl && <p className="t-cap" style={{ width: "100%", margin: 0 }}>{inviteSharingNotice}</p>}
         {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
@@ -1312,6 +1327,12 @@ function Dashboard({ mid, tab, setTab }: {
     fetchVoteDetails();
   }, [router, fetchMeeting, fetchAggregate, fetchRecommendations, fetchVoteDetails]);
 
+  const handleRenewal = (fresh: MeetingDetail) => {
+    // 재발급 응답의 인원·상태가 이전 집계보다 최신일 수 있다. 링크만 즉시 교체한다.
+    setMeeting(current => current && { ...current, inviteUrl: fresh.inviteUrl });
+    refresh();
+  };
+
   if (!meeting && !meetingError) {
     return <main className="screen white"><p role="status" style={{ margin: "auto" }}>모임을 불러오는 중…</p></main>;
   }
@@ -1337,6 +1358,7 @@ function Dashboard({ mid, tab, setTab }: {
         {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
           <MeetingHero
             meeting={meeting}
+            onRenew={handleRenewal}
             onUpdated={(m) => { meetingRequest.current++; setMeeting(m); setMeetingError(null); loadAggregate(); refreshRecommendations(); }}
           />
           {checkFailed && (
@@ -1366,7 +1388,9 @@ function Dashboard({ mid, tab, setTab }: {
               )}
         </> : meeting && (
           <div className="card">
-            <h1 className="t-h2">{meeting.title}</h1>
+            {meeting.status === "CLOSED"
+              ? <MeetingHero meeting={meeting} onUpdated={setMeeting} onRenew={handleRenewal} />
+              : <h1 className="t-h2">{meeting.title}</h1>}
             <p className="t-body2">{meeting.status === "CLOSED" ? "종료된 모임이에요." : "아직 응답 수집을 시작하지 않았어요."}</p>
             <Link className="btn outline" href="/meetings">내 모임으로</Link>
           </div>

@@ -16,6 +16,10 @@ export function CalendarDownload({ token, meetingId }: { token: string; meetingI
       const res = await fetch(`${base}/api/invites/${encodeURIComponent(token)}/calendar.ics`, {
         credentials: "omit", cache: "no-store",
       });
+      if (res.status === 404) {
+        setError("링크가 변경됐거나 더 이상 유효하지 않아요. 모임장에게 새 링크를 받아 주세요.");
+        return;
+      }
       if (res.status === 409) {
         setError("아직 일정이 확정되지 않았어요. 초대 링크를 다시 열어 주세요.");
         return;

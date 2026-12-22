@@ -7,6 +7,7 @@ import { Logo } from "@/components/primitives";
 import { PlusCircle } from "@/components/icons";
 import { MeetingCard } from "@/components/meeting/MeetingCard";
 import type { Meeting } from "@/types/meeting";
+import { confirmedLabel } from "@/lib/invite";
 import { listMeetings } from "@/lib/meetings";
 import { logout } from "@/lib/auth";
 import { formatInTimeZone } from "date-fns-tz";
@@ -51,6 +52,7 @@ function toMeeting(s: MeetingSummary): Meeting {
     startDate: s.startDate,
     endDate: s.endDate,
     deadline: deadlineLabel,
+    confirmedLabel: confirmedLabel(s),
     responseDeadline: s.responseDeadline,
     responseCount: s.respondedCount,
     totalCount: s.participantCount,
@@ -120,6 +122,11 @@ export default function MyMeetingsPage() {
     listMeetings()
       .then((list) => {
         setMeetings(list.map(toMeeting));
+        const query = new URLSearchParams(window.location.search);
+        if (query.get("role") === "participant") {
+          setRoleTab("PARTICIPANT");
+          setTab(TABS.find(t => t.key === query.get("tab"))?.key ?? "active");
+        }
       })
       .catch((e) => {
         if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
@@ -253,7 +260,7 @@ export default function MyMeetingsPage() {
           <EmptyMeetings tab={tab} role={roleTab} />
         ) : (
           filtered.map((m) => (
-            <MeetingCard key={m.id} meeting={m} interactive={roleTab === "ORGANIZER"} />
+            <MeetingCard key={m.id} meeting={m} />
           ))
         )}
       </div>

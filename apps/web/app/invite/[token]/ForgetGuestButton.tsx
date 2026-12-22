@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { forgetGuest, type StoredParticipant } from "@/lib/participant";
 
-export function ForgetGuestButton({ token, meetingId, participant, onForgot }: {
-  token: string;
+export function ForgetGuestButton({ meetingId, participant, onForgot }: {
   meetingId: number;
   participant: StoredParticipant;
   onForgot: () => void;
@@ -13,7 +12,7 @@ export function ForgetGuestButton({ token, meetingId, participant, onForgot }: {
   function clear() {
     if (!window.confirm("이 기기에서 이 모임의 참여 정보와 임시 선택을 지울까요? 제출한 응답은 그대로 남아요. 다시 수정하려면 닉네임과 PIN이 필요해요. PIN을 설정하지 않았다면 다시 수정할 수 없어요.")) return;
     try {
-      if (!forgetGuest(token, meetingId, participant)) {
+      if (!forgetGuest(meetingId, participant)) {
         window.location.reload();
         return;
       }

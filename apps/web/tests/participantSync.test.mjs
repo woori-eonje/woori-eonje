@@ -101,3 +101,13 @@ test("참여자가 늘거나 마감이 변경되면 최신 모임 정보가 필�
   await h.flush();
   assert.equal(h.count(), 2);
 });
+
+test("모임 버전만 달라도 후보 변경을 감지하고 링크만 바뀐 경우도 갱신한다", async t => {
+  const { meetingFieldsChanged } = await import("../lib/participantSync.ts");
+  assert.ok(meetingFieldsChanged({ ...meeting, version: 0 }, { ...meeting, version: 1 }));
+  assert.equal(meetingFieldsChanged(meeting, { ...meeting, inviteUrl: "new" }), false);
+  const h = setup(t, async () => ({ ...meeting, inviteUrl: "new" }));
+  h.win.dispatchEvent(new Event("focus"));
+  await h.flush();
+  assert.equal(h.count(), 1);
+});
