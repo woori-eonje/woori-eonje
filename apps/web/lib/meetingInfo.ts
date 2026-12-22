@@ -5,9 +5,10 @@ export function meetingInfoChanges(
   title: string,
   desc: string,
   deadline: string,
-): UpdateMeetingInfoRequest {
+): Omit<UpdateMeetingInfoRequest, "expectedVersion"> {
   // 기존 마감의 초 단위나 과거 정책으로 등록된 마감은 텍스트 수정 시 그대로 둔다.
-  const changes: UpdateMeetingInfoRequest = {};
+  // expectedVersion 은 호출하는 쪽(MeetingEditModal)이 저장 직전에 붙인다.
+  const changes: Omit<UpdateMeetingInfoRequest, "expectedVersion"> = {};
   if (title.trim() !== meeting.title) changes.title = title.trim();
   const description = desc.trim() || null;
   if (description !== (meeting.description ?? null)) changes.description = description;

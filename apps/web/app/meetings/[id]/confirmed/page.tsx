@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState, useEffect, useCallback } from "react";
+import { InviteRenewal, useInviteSync } from "@/components/meeting/InviteRenewal";
 import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
@@ -23,6 +24,12 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [renewing, setRenewing] = useState(false);
+  useInviteSync(meeting?.meetingId ?? null, meeting?.inviteUrl ?? null, url => {
+    setMeeting(current => current && { ...current, inviteUrl: url });
+    setCopied(false);
+  });
 
   const [detailsError, setDetailsError] = useState(false);
   const fetchDetails = useCallback(async (current: MeetingDetail) => {
@@ -224,6 +231,16 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           </button>
         </div>
 
+        <div className="card tight" style={{ display: "grid", gap: 10 }}>
+          <label className="t-cap" htmlFor="result-link">결과 조회 링크</label>
+          <input className="input" id="result-link" value={meeting.inviteUrl} readOnly onFocus={e => e.target.select()} />
+          <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={fresh => {
+            setMeeting(fresh);
+            setCopied(false);
+            setActionError(null);
+          }} />
+        </div>
+
         {/* Info strip */}
         <div style={{
           background: "var(--color-primary-soft)", borderRadius: 14,
@@ -239,7 +256,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
         <Button
           block
           primary
-          disabled={!confirmedTimeLine}
+          disabled={!confirmedTimeLine || renewing}
           onClick={handleCopy}
           leftIcon={<Share size={18} color="#fff" />}
         >

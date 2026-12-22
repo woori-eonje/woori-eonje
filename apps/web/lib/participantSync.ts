@@ -1,7 +1,7 @@
 import type { MeetingDetail } from "@whenwe/types";
 
 export function meetingFieldsChanged(before: MeetingDetail, after: MeetingDetail) {
-  return before.title !== after.title || before.description !== after.description ||
+  return before.version !== after.version || before.title !== after.title || before.description !== after.description ||
     before.responseDeadline !== after.responseDeadline || before.category !== after.category ||
     before.startDate !== after.startDate || before.endDate !== after.endDate ||
     before.availableStartTime !== after.availableStartTime || before.availableEndTime !== after.availableEndTime ||

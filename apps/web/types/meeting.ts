@@ -26,6 +26,7 @@ export interface Meeting {
   startDate?: string;
   endDate?: string;
   deadline: string;
+  confirmedLabel?: string | null;
   responseDeadline?: string;
   durationHours?: number;
   responseCount: number;

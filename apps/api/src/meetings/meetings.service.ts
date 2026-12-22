@@ -377,8 +377,8 @@ export class MeetingsService {
     }
 
     // 상태·마감·버전 조건부 UPDATE — 사전 체크 이후 스케줄러가 READY_TO_CONFIRM 으로
-    // 바꿨거나 마감이 이미 지났으면(스케줄러 전환 전이라도) 0건 → 409. expectedVersion 이
-    // 있으면 다른 기기의 수정이 먼저 커밋된 경우도 0건(#69).
+    // 바꿨거나 마감이 이미 지났으면(스케줄러 전환 전이라도) 0건 → 409. 다른 기기의
+    // 수정이 먼저 커밋돼 버전이 달라진 경우도 0건(#69).
     const { count } = await this.prisma.meeting.updateMany({
       where: this.editableWhere(meetingId, expectedVersion),
       data: { ...data, version: { increment: 1 } },
@@ -398,13 +398,13 @@ export class MeetingsService {
     );
   }
 
-  // 모임 수정(전체·부분) 공통 조건: 수집 중 + 마감 전 + (보냈으면) 같은 버전.
-  private editableWhere(meetingId: number, expectedVersion?: number) {
+  // 모임 수정(전체·부분) 공통 조건: 수집 중 + 마감 전 + 같은 버전.
+  private editableWhere(meetingId: number, expectedVersion: number) {
     return {
       id: meetingId,
       status: MeetingStatus.COLLECTING,
       responseDeadline: { gt: new Date() },
-      ...(expectedVersion !== undefined && { version: expectedVersion }),
+      version: expectedVersion,
     };
   }
 
@@ -414,25 +414,23 @@ export class MeetingsService {
   private async editRejection(
     db: Pick<PrismaService, 'meeting'>,
     meetingId: number,
-    expectedVersion: number | undefined,
+    expectedVersion: number,
   ): Promise<DomainException> {
-    if (expectedVersion !== undefined) {
-      const current = await db.meeting.findUnique({
-        where: { id: meetingId },
-        select: { status: true, responseDeadline: true, version: true },
-      });
-      if (
-        current &&
-        current.status === MeetingStatus.COLLECTING &&
-        current.responseDeadline.getTime() > Date.now() &&
-        current.version !== expectedVersion
-      ) {
-        return new DomainException(
-          ErrorCode.MEETING_EDIT_CONFLICT,
-          HttpStatus.CONFLICT,
-          '다른 기기에서 모임이 먼저 수정되었습니다. 최신 내용을 확인한 뒤 다시 저장해 주세요.',
-        );
-      }
+    const current = await db.meeting.findUnique({
+      where: { id: meetingId },
+      select: { status: true, responseDeadline: true, version: true },
+    });
+    if (
+      current &&
+      current.status === MeetingStatus.COLLECTING &&
+      current.responseDeadline.getTime() > Date.now() &&
+      current.version !== expectedVersion
+    ) {
+      return new DomainException(
+        ErrorCode.MEETING_EDIT_CONFLICT,
+        HttpStatus.CONFLICT,
+        '다른 기기에서 모임이 먼저 수정되었습니다. 최신 내용을 확인한 뒤 다시 저장해 주세요.',
+      );
     }
     return this.meetingInfoNotEditable();
   }
