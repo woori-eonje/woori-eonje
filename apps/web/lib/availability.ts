@@ -44,6 +44,7 @@ const FROM_API: Record<AvailabilityStatus, SlotState> = {
 
 export interface DaySlot {
   slotId: number;
+  hour: number;
   /** "오후 6–7시" */
   timeLabel: string;
 }
@@ -83,6 +84,7 @@ export function groupSlotsByDay(slots: Slot[]): DayGroup[] {
     const [endPeriod, endHour] = end.split(" ");
     g.slots.push({
       slotId: s.slotId,
+      hour: Number(formatInTimeZone(s.startAt, TZ, "H")),
       timeLabel: period === endPeriod ? `${start}–${endHour}시` : `${start}시 – ${end}시`,
     });
   }
