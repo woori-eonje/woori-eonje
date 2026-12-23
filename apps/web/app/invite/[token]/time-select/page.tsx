@@ -11,6 +11,7 @@ import { comparePicks, copyDay, type CopyScope, type Picks } from "@/components/
 import { TopBar, Button } from "@/components/primitives";
 import { DateTab } from "@/components/time-select/DateTab";
 import { TimeSlot } from "@/components/time-select/TimeSlot";
+import { WeeklyPattern } from "@/components/time-select/WeeklyPattern";
 import { ModeToggle } from "@/components/time-select/ModeToggle";
 import type { SlotState } from "@/types/meeting";
 import { slotIds } from "@/lib/meetingTime";
@@ -38,7 +39,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const { token } = use(params);
   const router = useRouter();
 
-  const [vm, setVm] = useState<(InviteVM & { deadlineMs: number }) | null>(null);
+  const [vm, setVm] = useState<(InviteVM & { deadlineMs: number; startHour: number }) | null>(null);
   const [participant, setParticipant] = useState<StoredParticipant | null>(null);
   const [days, setDays] = useState<DayGroup[]>([]);
   const [activeDate, setActiveDate] = useState<string>("");
@@ -115,7 +116,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       setDraftSource(source);
       setRestored(initialPicks !== myPicks);
       setParticipant(p);
-      setVm({ ...invite, deadlineMs });
+      setVm({ ...invite, deadlineMs, startHour: Number(inviteDto.availableStartTime.slice(0, 2)) });
       setDays(dayGroups);
       setActiveDate(dayGroups[0]?.dateKey ?? "");
       setPicks(initialPicks);
@@ -164,7 +165,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         else unanswered++;
       }
     }
-    return { ok, m, x, total: ok + m + x, unanswered };
+    const answeredDays = days.filter(d => d.slots.some(s => picks[s.slotId])).length;
+    return { answeredDays, ok, m, x, total: ok + m + x, unanswered };
   }, [days, picks]);
 
   const editing = draftSource && Object.keys(draftSource.saved).length > 0;
@@ -359,6 +361,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         return;
       }
       setSubmitting(false);
+      if (e instanceof ApiError && e.code === "PARTICIPANT_EDIT_TOKEN_INVALID") {
+        setLoadError(getApiErrorMessage(e, "초대 링크에서 다시 참여해 주세요."));
+        return;
+      }
       if (e instanceof ApiError && e.code === "RESPONSE_DEADLINE_PASSED") {
         setClosed(true);
         return;
@@ -436,6 +442,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         {otherSave && !latest && <p role="status" className="t-cap">다른 탭에서 응답을 저장했어요. 제출 전에 변경 내용을 확인할 수 있어요.</p>}
         {restored && <p role="status" className="t-cap">이 탭에 임시 저장된 선택을 불러왔어요.</p>}
       </div>
+
+      {days.length > 0 && <div inert={submitting || !!latest || slotsChanged} style={{ padding: "12px 16px" }}>
+        <WeeklyPattern days={days} startHour={vm.startHour} picks={picks} onApply={setPicks} />
+      </div>}
 
       {/* Date tabs */}
       {days.length > 0 && (
@@ -604,7 +614,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </p>
         )}
         <div className="summary">
-          <span>선택한 시간 <b>{summary.total}개</b></span>
+          <span>{days.length}일 중 {summary.answeredDays}일 · <b>총 {summary.total}시간</b></span>
           <span>가능 {summary.ok} · 애매 {summary.m} · 불가 {summary.x}</span>
         </div>
         <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest || slotsChanged}>

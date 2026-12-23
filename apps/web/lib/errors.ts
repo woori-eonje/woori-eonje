@@ -22,6 +22,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   RESPONSE_DEADLINE_PASSED: "응답 마감 시간이 지났어요.",
   PARTICIPANT_NOT_FOUND: "참여자를 찾을 수 없어요. 목록을 새로고침해 주세요.",
   PARTICIPANT_EDIT_TOKEN_INVALID: "참여자 인증 정보가 만료됐어요. 초대 링크에서 다시 접속해 주세요.",
+  STORAGE_UNAVAILABLE: "브라우저의 사이트 저장 공간을 허용하고 다시 시도해 주세요.",
   NETWORK_ERROR: "서버에 연결할 수 없어요. 네트워크 연결을 확인해 주세요.",
   BAD_RESPONSE: "서버 응답을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
   NOT_FOUND: "요청한 내용을 찾을 수 없어요.",

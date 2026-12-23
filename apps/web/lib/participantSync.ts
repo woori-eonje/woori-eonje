@@ -24,6 +24,7 @@ export function watchParticipants(
   readMeeting: () => Promise<MeetingDetail>,
   refresh: () => void,
   setCheckFailed: (failed: boolean) => void,
+  recommendationsChanged?: () => Promise<boolean>,
 ) {
   const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(channelName(meetingId));
   let request = 0;
@@ -47,14 +48,16 @@ export function watchParticipants(
       try {
         const latest = await readMeeting();
         if (current !== request) return;
-        setCheckFailed(false);
-        if (latest.respondedCount !== meeting.respondedCount ||
+        const changed = latest.respondedCount !== meeting.respondedCount ||
             latest.participantCount !== meeting.participantCount ||
             latest.inviteUrl !== meeting.inviteUrl ||
             meetingFieldsChanged(meeting, latest) ||
-            (latest.status !== meeting.status && (latest.status === "CONFIRMED" || latest.status === "CLOSED"))) {
-          invalidate();
-        }
+            (latest.status !== meeting.status && (latest.status === "CONFIRMED" || latest.status === "CLOSED"));
+        // 응답을 수정하면 인원과 모임 버전은 그대로여도 추천 ID가 바뀐다.
+        const refreshNeeded = changed || await recommendationsChanged?.();
+        if (current !== request) return;
+        setCheckFailed(false);
+        if (refreshNeeded) invalidate();
       } catch {
         // 일시적인 조회 실패만으로 편집 중인 내용을 버리지 않는다.
         if (current === request) setCheckFailed(true);

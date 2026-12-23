@@ -1,5 +1,9 @@
 "use client";
 
+import { MeetingShare } from "@/components/meeting/MeetingShare";
+
+import { DeleteDialog } from "@/components/meeting/DeleteDialog";
+
 import { use, useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { inviteSharingNotice } from "@/lib/inviteSharing";
@@ -297,6 +301,7 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
           <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
         </button>
         )}
+        {collecting && <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />}
         <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={m => {
           setCopied(false);
           setCopyError(null);
@@ -757,17 +762,8 @@ function RequiredParticipantsPanel({
         ))}
       </div>
       {deleteTarget && (
-        <div role="dialog" aria-modal="true" aria-labelledby="participant-delete-title" onClick={() => !deleting && setDeleteTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.42)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div onClick={(event) => event.stopPropagation()} className="card" style={{ width: "100%", maxWidth: 360 }}>
-            <h3 id="participant-delete-title" className="t-h3">‘{deleteTarget.guestName}’ 참여자를 삭제할까요?</h3>
-            <p className="t-body2" style={{ marginTop: 8 }}>작성한 응답도 함께 삭제되며 되돌릴 수 없어요.</p>
-            {deleteError && <p role="alert" className="t-cap" style={{ color: "var(--color-error)", marginTop: 10 }}>{deleteError}</p>}
-            <div style={{ display: "flex", gap: 8, marginTop: 18 }}>
-              <Button block secondary disabled={deleting} onClick={() => setDeleteTarget(null)}>취소</Button>
-              <Button block danger disabled={deleting} onClick={handleDelete}>{deleting ? "삭제 중…" : "삭제"}</Button>
-            </div>
-          </div>
-        </div>
+        <DeleteDialog title={`‘${deleteTarget.guestName}’ 참여자를 삭제할까요?`} description="작성한 응답도 함께 삭제되며 되돌릴 수 없어요."
+          busy={deleting} error={deleteError} cancel={() => setDeleteTarget(null)} confirm={handleDelete} />
       )}
     </div>
   );
@@ -852,6 +848,7 @@ function RecommendationsTab({
   onRetry,
   onVoteDetailsRetry,
   onConfirmed,
+  onStale,
   onRecommendationsChanged,
   onParticipantsChanged,
 }: {
@@ -864,6 +861,7 @@ function RecommendationsTab({
   onRetry: () => void;
   onVoteDetailsRetry: () => void;
   onConfirmed: () => void;
+  onStale: () => void;
   onRecommendationsChanged: () => void;
   onParticipantsChanged: () => void;
 }) {
@@ -957,15 +955,28 @@ function RecommendationsTab({
     setConfirming(true);
     setConfirmError(null);
     try {
+      const [current, latest] = await Promise.all([getMeeting(meetingId), getRecommendations(meetingId)]);
+      if (!confirmDialog.current?.open) {
+        setConfirming(false);
+        return;
+      }
+      if (current.status !== meeting.status || current.version !== meeting.version ||
+          current.participantCount !== meeting.participantCount || current.respondedCount !== meeting.respondedCount ||
+          !latest.recommendations.some(r => r.recommendationId === rec.recommendationId &&
+            r.startAt === rec.startAt && r.endAt === rec.endAt && canConfirm(r.startAt))) {
+        confirmDialog.current.close();
+        onStale();
+        return;
+      }
       await confirmMeeting(meetingId, rec.recommendationId);
       confirmDialog.current?.close();
       onConfirmed();
-      router.replace(`/meetings/${meetingId}/confirmed`);
+      router.replace(`/meetings/${meetingId}/confirmed?share=1`);
     } catch (e) {
       confirmDialog.current?.close();
       // 다른 탭에서 응답자가 삭제되면 추천 ID도 사라질 수 있다.
       if (e instanceof ApiError && (e.code === "NO_RESPONSES" || e.code === "MEETING_NOT_FOUND")) {
-        onParticipantsChanged();
+        onStale();
         return;
       }
       if (e instanceof ApiError && e.code === "MEETING_ALREADY_CONFIRMED") {
@@ -1023,6 +1034,19 @@ function RecommendationsTab({
         {view === "calendar" && meeting ? (
           <>
             <RecommendationCalendar meeting={meeting} recs={recs} selected={rec.rank} onSelect={setSelected} />
+            <div className="card tight" style={{ display: "grid", gap: 8 }}>
+              <strong>{fmtDateLabel(rec.startAt)} 추천 시간</strong>
+              {recs.filter(item => formatInTimeZone(item.startAt, TZ, "yyyy-MM-dd") === formatInTimeZone(rec.startAt, TZ, "yyyy-MM-dd"))
+                .map(item => (
+                  <button type="button" key={item.recommendationId} className="btn outline"
+                    aria-pressed={item.rank === rec.rank} onClick={() => setSelected(item.rank)}
+                    style={{ height: "auto", display: "grid", gap: 3, padding: 10, whiteSpace: "normal",
+                      background: item.rank === rec.rank ? "var(--color-primary-soft)" : "var(--color-surface)" }}>
+                    <span>{item.rank}순위 · {fmtTime(item.startAt)} – {fmtTime(item.endAt)}</span>
+                    <span className="t-cap">가능 {item.availableCount} · 애매 {item.maybeCount} · 불가 {item.unavailableCount}</span>
+                  </button>
+                ))}
+            </div>
             <div className="card recommendation-primary-action" style={{ padding: 16 }}>
               <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{rec.rank}순위 선택</div>
               <div style={{ fontSize: 15, fontWeight: 800, margin: "4px 0 12px" }}>
@@ -1190,6 +1214,7 @@ function Dashboard({ mid, tab, setTab }: {
   tab: Tab;
   setTab: (tab: Tab) => void;
 }) {
+  const [reviewAgain, setReviewAgain] = useState(false);
   const [revision, setRevision] = useState(0);
   const router = useRouter();
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
@@ -1315,8 +1340,13 @@ function Dashboard({ mid, tab, setTab }: {
   }, [fetchMeeting, loadAggregate, refreshRecommendations]);
 
   useEffect(() => {
-    return watchParticipants(mid, meeting, () => getMeeting(mid), refresh, setCheckFailed);
-  }, [mid, meeting, refresh]);
+    return watchParticipants(mid, meeting, () => getMeeting(mid), refresh, setCheckFailed, async () => {
+      if (!meeting?.respondedCount || meeting.status === "CLOSED") return false;
+      const { recommendations } = await getRecommendations(mid);
+      return !recs || recs.length !== recommendations.length ||
+        recommendations.some((r, i) => recs[i].recommendationId !== r.recommendationId);
+    });
+  }, [mid, meeting, refresh, recs]);
 
   useEffect(() => {
     if (!getToken()) { router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`); return; }
@@ -1367,6 +1397,10 @@ function Dashboard({ mid, tab, setTab }: {
               <Button outline size="sm" onClick={refresh}>다시 불러오기</Button>
             </div>
           )}
+          {reviewAgain && <p role="alert" className="card tight">
+            모임이나 추천 시간이 바뀌어 확정을 멈췄어요. 최신 결과를 다시 확인해 주세요.
+            <button className="chip" onClick={() => setReviewAgain(false)}>확인</button>
+          </p>}
           <PageTabs tab={tab} setTab={setTab} />
 
           {tab === "aggregate"
@@ -1384,6 +1418,7 @@ function Dashboard({ mid, tab, setTab }: {
                   onConfirmed={() => setRecs([])}
                   onRecommendationsChanged={refreshRecommendations}
                   onParticipantsChanged={refresh}
+                  onStale={() => { setReviewAgain(true); refresh(); }}
                 />
               )}
         </> : meeting && (

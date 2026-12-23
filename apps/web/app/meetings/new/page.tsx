@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { draftOwner, draftKey, encodeDraft, parseDraft, type WizardData } from "@/lib/meetingDraft";
 import { useInviteSync } from "@/components/meeting/InviteRenewal";
 import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
@@ -160,27 +161,18 @@ function ymdLabel(ymd: string): { md: string; dow: string } {
   return { md: `${d.getMonth() + 1}.${d.getDate()}`, dow: WEEKDAY_KO[d.getDay()] };
 }
 
-interface WizardData {
-  name: string; desc: string; kind: string;
-  from?: Date; to?: Date; due?: Date;
-  duration: number; range: string;
-  customStart: string; customEnd: string;
-  /** 특정 날짜만 고르기 모드 */
-  useSpecificDates: boolean;
-  /** 선택된 특정 날짜(YMD) — useSpecificDates 일 때만 의미 */
-  selectedDates: string[];
-}
+const initialData: WizardData = {
+  name: "", desc: "", kind: "", duration: 0, range: "evening",
+  customStart: "09:00", customEnd: "22:00", useSpecificDates: false, selectedDates: [],
+};
 
 export default function WizardPage() {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const [data, setData] = useState<WizardData>({
-    name: "", desc: "", kind: "",
-    from: undefined, to: undefined, due: undefined,
-    duration: 0, range: "evening",
-    customStart: "09:00", customEnd: "22:00",
-    useSpecificDates: false, selectedDates: [],
-  });
+  const [data, setData] = useState<WizardData>(initialData);
+  const [session, setSession] = useState("");
+  const [restored, setRestored] = useState(false);
+  const [draftError, setDraftError] = useState(false);
   const [dueTime, setDueTime] = useState("");
   const [copied, setCopied] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
@@ -213,8 +205,38 @@ export default function WizardPage() {
   const account = useRef<string | null>(null);
   useEffect(() => {
     account.current = getToken();
-    if (!account.current) router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
+    if (!account.current) {
+      router.replace("/login?redirect=/meetings/new");
+      return;
+    }
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || getToken() !== account.current) return;
+      try {
+        const owner = draftOwner();
+        const saved = parseDraft(sessionStorage.getItem(draftKey), owner);
+        if (saved) {
+          setData(saved.data);
+          setStep(saved.step);
+          setDueTime(saved.dueTime);
+          setRestored(true);
+        }
+        setSession(owner);
+      } catch { setDraftError(true); }
+    });
+    return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!session || account.current !== getToken()) return;
+    try {
+      if (step === 4 || data === initialData) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, encodeDraft(data, step, dueTime, session));
+    } catch {
+      // 저장소를 쓸 수 없어도 모임 생성은 계속할 수 있다.
+      queueMicrotask(() => setDraftError(true));
+    }
+  }, [session, data, step, dueTime]);
 
   const set = (patch: Partial<WizardData>) => {
     setCreateError(null);
@@ -267,6 +289,7 @@ export default function WizardPage() {
         // 특정 날짜 모드면 선택한 날짜만 슬롯 생성(범위는 그대로 30일 상한·마감 기준).
         ...(useDates ? { dates: data.selectedDates } : {}),
       });
+      try { sessionStorage.removeItem(draftKey); } catch { /* 저장소 차단 */ }
       setInviteUrl(res.inviteUrl);
       setMeetingId(res.meetingId);
       setStep(4);
@@ -315,6 +338,18 @@ export default function WizardPage() {
         onBack={step === 4 || creating ? undefined : step === 1 ? () => router.back() : () => setStep((s) => s - 1)}
       />
       <StepBar current={step} />
+      {step < 4 && restored && <div className="card tight" role="status">
+        <p className="t-body2">이 탭에서 작성하던 모임을 불러왔어요.</p>
+        <button className="chip" disabled={creating} onClick={() => {
+          if (!window.confirm("작성한 내용을 지우고 처음부터 시작할까요?")) return;
+          setStep(1);
+          setData(initialData);
+          setDueTime("");
+          setRestored(false);
+          setCreateError(null);
+        }}>처음부터 작성</button>
+      </div>}
+      {step < 4 && draftError && <p className="t-cap" role="status">임시 저장이 안 돼요. 화면을 떠나면 입력한 내용이 사라질 수 있어요.</p>}
 
       {/* Step 1 */}
       {step === 1 && (

@@ -1,5 +1,7 @@
 "use client";
 
+import { MeetingShare } from "@/components/meeting/MeetingShare";
+
 import { use, useState, useEffect, useCallback } from "react";
 import { InviteRenewal, useInviteSync } from "@/components/meeting/InviteRenewal";
 import { inviteSharingNotice } from "@/lib/inviteSharing";
@@ -232,6 +234,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
         </div>
 
         <div className="card tight" style={{ display: "grid", gap: 10 }}>
+          <MeetingShare meeting={meeting} kind="result" busy={renewing} />
           <label className="t-cap" htmlFor="result-link">결과 조회 링크</label>
           <input className="input" id="result-link" value={meeting.inviteUrl} readOnly onFocus={e => e.target.select()} />
           <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={fresh => {
