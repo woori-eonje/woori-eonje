@@ -5,7 +5,7 @@ import { notifyParticipantDeletion, watchParticipants } from "../lib/participant
 const meeting = { participantCount: 2, respondedCount: 1, status: "COLLECTING" };
 const empty = { ...meeting, participantCount: 1, respondedCount: 0 };
 
-function setup(t, read) {
+function setup(t, read, changed) {
   const win = new EventTarget();
   const doc = new EventTarget();
   const timers = new Map();
@@ -21,7 +21,7 @@ function setup(t, read) {
   const stop = watchParticipants(7, meeting, read, () => {
     count++;
     resolve();
-  }, value => { failed = value; });
+  }, value => { failed = value; }, changed);
   t.after(() => {
     stop();
     delete globalThis.window;
@@ -107,6 +107,13 @@ test("모임 버전만 달라도 후보 변경을 감지하고 링크만 바뀐 
   assert.ok(meetingFieldsChanged({ ...meeting, version: 0 }, { ...meeting, version: 1 }));
   assert.equal(meetingFieldsChanged(meeting, { ...meeting, inviteUrl: "new" }), false);
   const h = setup(t, async () => ({ ...meeting, inviteUrl: "new" }));
+  h.win.dispatchEvent(new Event("focus"));
+  await h.flush();
+  assert.equal(h.count(), 1);
+});
+
+test("응답자 수가 같아도 추천이 재계산되면 갱신한다", async t => {
+  const h = setup(t, async () => meeting, async () => true);
   h.win.dispatchEvent(new Event("focus"));
   await h.flush();
   assert.equal(h.count(), 1);

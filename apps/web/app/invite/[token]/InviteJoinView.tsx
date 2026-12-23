@@ -4,7 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Logo } from "@/components/primitives";
 import { Calendar, ChevronRight } from "@/components/icons";
-import { ApiError, getToken } from "@/lib/api";
+import { ApiError, getToken, storageAvailable, storageNotice } from "@/lib/api";
+import { fetchMyPicks } from "@/lib/availability";
 import { getMe } from "@/lib/auth";
 import { getApiErrorMessage } from "@/lib/errors";
 import { ForgetGuestButton } from "./ForgetGuestButton";
@@ -38,6 +39,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
   const [saved, setSaved] = useState<StoredParticipant | null>(null);
   const [checking, setChecking] = useState(true);
   const [restoreError, setRestoreError] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState("");
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [guestMode, setGuestMode] = useState<"register" | "restore">("register");
   const [name, setName] = useState("");
@@ -85,7 +87,19 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     let active = true;
     if (!initialAuth) {
       restoreStoredParticipant(vm.meetingId, token)
-        .then(() => { if (active) update(); })
+        .then(async prior => {
+          if (!active) return;
+          if (!storageAvailable()) setSessionNotice(storageNotice);
+          if (prior?.editToken) {
+            try {
+              await fetchMyPicks(vm.meetingId, prior.editToken, prior.participantId);
+            } catch (e) {
+              if (!(e instanceof ApiError && e.code === "PARTICIPANT_EDIT_TOKEN_INVALID")) throw e;
+              if (active && !loadParticipant(vm.meetingId)) setSessionNotice("이전 참여 정보가 만료됐어요. 다시 참여하거나 닉네임과 PIN으로 응답을 찾아 주세요.");
+            }
+          }
+          if (active) update();
+        })
         .catch(() => { if (active) setRestoreError(true); })
         .finally(() => { if (active) setChecking(false); });
     } else {
@@ -116,6 +130,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       window.location.reload();
       return;
     }
+    if (!storageAvailable()) { setError(storageNotice); return; }
     setSubmitting(true);
     setError(null);
     try {
@@ -138,11 +153,17 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         return;
       }
       // 새 참여가 성공한 뒤에만 이전 세션을 교체한다.
-      saveParticipant(vm.meetingId, {
-        participantId: res.participantId,
-        editToken: res.participantEditToken,
-        guestName: res.guestName,
-      });
+      try {
+        saveParticipant(vm.meetingId, {
+          participantId: res.participantId,
+          editToken: res.participantEditToken,
+          guestName: res.guestName,
+        });
+      } catch {
+        setError("이 기기에 참여 정보를 저장하지 못했어요. 브라우저 저장 공간을 확인한 뒤 기존 응답을 불러와 주세요.");
+        setSubmitting(false);
+        return;
+      }
       router.push(`/invite/${token}/time-select`);
     } catch (e) {
       if (e instanceof ApiError && (e.status === 410 || e.code === "RESPONSE_DEADLINE_PASSED")) {
@@ -400,7 +421,8 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
 
           {checking && <p className="t-cap" role="status">이 기기의 참여 정보를 확인하고 있어요.</p>}
           {restoreError && <p className="t-body2" role="alert">이전 참여 정보를 확인하지 못했어요. <button className="chip" onClick={() => window.location.reload()}>다시 확인</button></p>}
-          {saved && (
+          {sessionNotice && <p role="status" className="t-body2">{sessionNotice}</p>}
+          {saved && !checking && (
             <div className="card tight" style={{ display: "grid", gap: 12 }}>
               <strong>{saved.guestName}님으로 참여 중이에요</strong>
               <Button block primary onClick={() => {

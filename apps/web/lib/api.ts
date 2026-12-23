@@ -21,24 +21,46 @@ export class ApiError extends Error {
 // ── JWT 토큰 관리 ──────────────────────────────────────────────
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_KEY);
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+
+export const storageNotice = "로그인하거나 참여하려면 브라우저에서 이 사이트의 저장 공간을 허용해 주세요.";
+
+export function storageAvailable() {
+  try {
+    const key = "whenwe:storage-probe";
+    localStorage.setItem(key, "1");
+    localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // 회원 세션은 계정 변경 시 재등록한다. 별도 PIN으로 관리되는 비회원 키는 유지한다.
 function clearMemberSessions() {
+  try { sessionStorage.removeItem("whenwe:new-meeting"); } catch { /* 탭 저장소 차단 */ }
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith("whenwe:member:")) localStorage.removeItem(key);
   }
 }
 
 export function saveToken(token: string): void {
-  if (getToken() !== token) clearMemberSessions();
-  localStorage.setItem(TOKEN_KEY, token);
+  try {
+    if (getToken() !== token) clearMemberSessions();
+    localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    throw new ApiError("STORAGE_UNAVAILABLE", storageNotice, 0);
+  }
 }
 
 export function clearToken(): void {
-  clearMemberSessions();
-  localStorage.removeItem(TOKEN_KEY);
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    clearMemberSessions();
+  } catch {
+    // 저장소가 차단돼도 로그아웃 후 화면 이동은 계속한다.
+  }
 }
 
 // ── 공통 fetch ──────────────────────────────────────────────────
@@ -63,7 +85,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     const err = new ApiError(body.error.code, body.error.message, res.status, body.error.retryAt);
     if (err.code === "UNAUTHENTICATED" && typeof window !== "undefined") {
       clearToken();
-      window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+      window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + (window.location.pathname === "/meetings" ? window.location.search : ""))}`;
     }
     throw err;
   }

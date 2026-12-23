@@ -11,7 +11,11 @@ const storageKey = (meetingId: number, member: boolean) => `${prefix(member)}mee
 
 export function legacyKeys(member: boolean) {
   const start = prefix(member);
-  return Object.keys(localStorage).filter(key => key.startsWith(start) && !key.slice(start.length).includes(":"));
+  try {
+    return Object.keys(localStorage).filter(key => key.startsWith(start) && !key.slice(start.length).includes(":"));
+  } catch {
+    return [];
+  }
 }
 
 // PIN으로 다시 접속한 경우에도 이전 키가 남아 참여 정보 삭제를 되돌리지 않도록 한다.
@@ -34,11 +38,13 @@ export function draftKey(meetingId: number, participantId: number) {
   return `whenwe:draft:${meetingId}:${participantId}`;
 }
 
-export function removeStoredGuest(meetingId: number, expected: StoredParticipant) {
+export function removeStoredGuest(meetingId: number, expected: Pick<StoredParticipant, "participantId" | "editToken">) {
   const current = loadStored(meetingId, false);
   if (!expected.editToken || current?.participantId !== expected.participantId ||
       current.editToken !== expected.editToken) return false;
-  sessionStorage.removeItem(draftKey(meetingId, current.participantId));
+  try { sessionStorage.removeItem(draftKey(meetingId, current.participantId)); } catch {
+    // 탭 임시 저장소와 별개로 기기의 수정 권한은 지운다.
+  }
   removeOldCopies(current);
   localStorage.removeItem(storageKey(meetingId, false));
   return true;

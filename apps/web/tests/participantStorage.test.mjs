@@ -58,3 +58,20 @@ test("PIN 복구 후 공용 기기에서 지우면 남아 있던 이전 키로 �
   assert.equal(await migrateVerified(3, "new", false, () => true, async p => p.participantId === 7 ? p : null), null);
   assert.ok(localStorage.getItem(other));
 });
+
+test("만료된 응답은 새로 복구한 세션을 삭제하지 않는다", t => {
+  setup(t);
+  const fresh = { ...guest, editToken: "new" };
+  saveParticipant(3, fresh);
+  assert.equal(removeStoredGuest(3, guest), false);
+  assert.deepEqual(loadStored(3, false), fresh);
+  assert.equal(removeStoredGuest(3, fresh), true);
+  assert.equal(loadStored(3, false), null);
+});
+
+test("저장소가 차단돼도 이전 참여 정보 조회는 실패하지 않는다", async t => {
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw Error("blocked"); } });
+  t.after(() => { delete globalThis.localStorage; });
+  assert.equal(loadStored(3, false), null);
+  assert.equal(await migrateVerified(3, "token", false, () => true, assert.fail), null);
+});

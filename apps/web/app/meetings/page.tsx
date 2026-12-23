@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { onResume } from "@/lib/resume";
+import { Suspense, useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/primitives";
 import { PlusCircle } from "@/components/icons";
 import { MeetingCard } from "@/components/meeting/MeetingCard";
@@ -100,9 +101,21 @@ function EmptyMeetings({ tab, role }: { tab: TabKey; role: RoleKey }) {
 }
 
 export default function MyMeetingsPage() {
+  return <Suspense fallback={<p role="status">모임을 불러오는 중…</p>}><MeetingList /></Suspense>;
+}
+
+function MeetingList() {
   const router = useRouter();
-  const [roleTab, setRoleTab] = useState<RoleKey>("ORGANIZER");
-  const [tab, setTab] = useState<TabKey>("active");
+  const query = useSearchParams();
+  const roleTab: RoleKey = query.get("role") === "participant" ? "PARTICIPANT" : "ORGANIZER";
+  const tab = TABS.find(t => t.key === query.get("tab"))?.key ?? "active";
+  const [attempt, setAttempt] = useState(0);
+  function select(role: RoleKey, status: TabKey) {
+    const params = new URLSearchParams(query);
+    params.set("role", role.toLowerCase());
+    params.set("tab", status);
+    window.history.replaceState(null, "", "/meetings?" + params);
+  }
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -115,28 +128,29 @@ export default function MyMeetingsPage() {
 
   useEffect(() => {
     if (!getToken()) {
-      router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
+      router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
       return;
     }
-    // loading 초기값이 이미 true 라 여기서 다시 set 하지 않는다(불필요한 재렌더 방지).
-    listMeetings()
-      .then((list) => {
+    let request = 0;
+    async function load() {
+      const current = ++request;
+      try {
+        const list = await listMeetings();
+        if (current !== request) return;
         setMeetings(list.map(toMeeting));
-        const query = new URLSearchParams(window.location.search);
-        if (query.get("role") === "participant") {
-          setRoleTab("PARTICIPANT");
-          setTab(TABS.find(t => t.key === query.get("tab"))?.key ?? "active");
-        }
-      })
-      .catch((e) => {
-        if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
-          router.replace(`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '/')}`);
-        } else {
+        setError(null);
+      } catch (e) {
+        if (current === request && !(e instanceof ApiError && e.code === "UNAUTHENTICATED")) {
           setError(getApiErrorMessage(e, "모임 목록을 불러올 수 없어요."));
         }
-      })
-      .finally(() => setLoading(false));
-  }, [router]);
+      } finally {
+        if (current === request) setLoading(false);
+      }
+    }
+    void load();
+    const stop = onResume(load);
+    return () => { request++; stop(); };
+  }, [router, attempt]);
 
   useEffect(() => {
     let timer: number;
@@ -205,7 +219,7 @@ export default function MyMeetingsPage() {
           ]).map((r) => (
             <button
               key={r.key}
-              onClick={() => setRoleTab(r.key)}
+              aria-pressed={roleTab === r.key} onClick={() => select(r.key, tab)}
               style={{
                 height: 32, padding: "0 16px", borderRadius: 999, border: 0,
                 background: roleTab === r.key ? "var(--color-surface)" : "transparent",
@@ -225,7 +239,7 @@ export default function MyMeetingsPage() {
             <button
               key={t.key}
               className={tab === t.key ? "active" : ""}
-              onClick={() => setTab(t.key)}
+              aria-pressed={tab === t.key} onClick={() => select(roleTab, t.key)}
             >
               {t.label}
             </button>
@@ -247,10 +261,7 @@ export default function MyMeetingsPage() {
               onClick={() => {
                 setError(null);
                 setLoading(true);
-                listMeetings()
-                  .then((list) => setMeetings(list.map(toMeeting)))
-                  .catch((e) => setError(getApiErrorMessage(e, "다시 시도해주세요.")))
-                  .finally(() => setLoading(false));
+                setAttempt(n => n + 1);
               }}
             >
               다시 시도

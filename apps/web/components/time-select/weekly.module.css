@@ -1,0 +1,14 @@
+.wrapper { min-width: 0; }
+.panel { border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.panel summary { padding: 12px 14px; font-size: 14px; color: var(--color-primary-hover); font-weight: 800; cursor: pointer; }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 10px 12px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.grid { max-height: 44dvh; overflow: auto; }
+.grid table { width: 100%; border-spacing: 3px; border-collapse: separate; table-layout: fixed; font-size: 12px; text-align: center; }
+.grid th { height: 28px; color: var(--color-text-2); }
+.grid thead th { position: sticky; top: 0; background: var(--color-surface); }
+.grid td { color: var(--color-text-muted); }
+.grid button { width: 100%; min-height: 36px; border: 1px solid var(--color-line); background: var(--color-bg); border-radius: 8px; font-weight: 800; font-size: 16px; cursor: pointer; }
+.grid button[data-state="available"] { background: var(--color-primary-soft); color: var(--color-primary-press); border-color: var(--color-primary); }
+.grid button[data-state="maybe"] { background: var(--color-maybe-soft); color: var(--color-maybe-text); border-color: var(--color-maybe); }
+.grid button[data-state="unavail"] { background: var(--color-error-soft); color: #b13446; border-color: var(--color-accent); }

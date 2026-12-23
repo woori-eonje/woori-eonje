@@ -33,15 +33,9 @@ feature/cx-*  → Codex 작업 브랜치
 | `apps/web/tailwind.config.*` | Tailwind 테마 |
 | `package.json` / `pnpm-lock.yaml` | 의존성 충돌 방지 |
 
-### 커밋 Attribution
+### 커밋 작성자
 
-```
-# Claude Code 커밋
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
-
-# Codex 커밋
-Co-Authored-By: OpenAI Codex <noreply@openai.com>
-```
+사용자가 별도로 요청하지 않는 한 커밋 메시지에 AI 도구 이름이나 공동 작성자 표기를 추가하지 않는다. 중간 커밋과 핸드오프 커밋도 동일하다.
 
 ### 타입·API 구조 변경 시 상호 통보
 
@@ -91,8 +85,6 @@ chore: handoff — [완료한 것]
 DONE: 구체적으로 완료된 것
 NEXT: 다음 에이전트가 이어서 할 것
 BLOCKED: 막힌 부분 또는 미결 사항 (없으면 생략)
-
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
 ```
 
 ### 이어받는 에이전트의 첫 번째 행동

@@ -36,7 +36,7 @@ export function MeetingCard({ meeting }: { meeting: Meeting }) {
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--color-text-2)", letterSpacing: "0.04em" }}>
               {meeting.category === "friend" ? "친구 모임" : meeting.category === "study" ? "스터디" : "비즈니스"}
             </div>
-            <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: "-0.025em", marginTop: 1 }}>
+            <div style={{ overflowWrap: "anywhere", fontSize: 16, fontWeight: 800, letterSpacing: "-0.025em", marginTop: 1 }}>
               {meeting.title}
             </div>
           </div>
