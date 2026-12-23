@@ -1,5 +1,7 @@
 "use client";
 
+import { MeetingShare } from "@/components/meeting/MeetingShare";
+
 import { DeleteDialog } from "@/components/meeting/DeleteDialog";
 
 import { use, useState, useMemo, useEffect, useCallback, useRef } from "react";
@@ -299,6 +301,7 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
           <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
         </button>
         )}
+        {collecting && <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />}
         <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={m => {
           setCopied(false);
           setCopyError(null);
@@ -968,7 +971,7 @@ function RecommendationsTab({
       await confirmMeeting(meetingId, rec.recommendationId);
       confirmDialog.current?.close();
       onConfirmed();
-      router.replace(`/meetings/${meetingId}/confirmed`);
+      router.replace(`/meetings/${meetingId}/confirmed?share=1`);
     } catch (e) {
       confirmDialog.current?.close();
       // 다른 탭에서 응답자가 삭제되면 추천 ID도 사라질 수 있다.
