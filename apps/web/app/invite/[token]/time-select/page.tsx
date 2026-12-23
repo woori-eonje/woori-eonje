@@ -359,6 +359,10 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         return;
       }
       setSubmitting(false);
+      if (e instanceof ApiError && e.code === "PARTICIPANT_EDIT_TOKEN_INVALID") {
+        setLoadError(getApiErrorMessage(e, "초대 링크에서 다시 참여해 주세요."));
+        return;
+      }
       if (e instanceof ApiError && e.code === "RESPONSE_DEADLINE_PASSED") {
         setClosed(true);
         return;

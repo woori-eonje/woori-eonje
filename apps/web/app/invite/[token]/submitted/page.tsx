@@ -1,6 +1,7 @@
 "use client";
 
-import { use, useState, useEffect, useMemo, useCallback } from "react";
+import { onResume } from "@/lib/resume";
+import { useRef, use, useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { TopBar, Button } from "@/components/primitives";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
@@ -25,14 +26,18 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   const [savedOnOldLink, setSavedOnOldLink] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const request = useRef(0);
   const fetchSummary = useCallback(() => {
+    const current = ++request.current;
     fetchInvite(token)
       .then(async (dto) => {
+        if (current !== request.current) return;
         if (dto.status !== "COLLECTING" || Date.parse(dto.responseDeadline) <= Date.now()) {
           router.replace(`/invite/${token}`);
           return;
         }
         const participant = await restoreStoredParticipant(dto.meetingId, token);
+        if (current !== request.current) return;
         if (!participant) {
           router.replace(`/invite/${token}`);
           return;
@@ -41,6 +46,8 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
           fetchSlots(dto.meetingId),
           fetchMyPicks(dto.meetingId, participant.editToken, participant.participantId),
         ]);
+        if (current !== request.current) return;
+        setLoadError(null);
         if (!verifyParticipant(participant, dto.meetingId)) return;
         setVm(toInviteVM(dto));
         setRespondent(participant);
@@ -48,6 +55,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
         setPicks(myPicks.picks);
       })
       .catch((error) => {
+        if (current !== request.current) return;
         if (error instanceof ApiError && error.code === "INVITE_TOKEN_INVALID" && recentlySubmitted(token)) {
           setSavedOnOldLink(true);
           return;
@@ -58,6 +66,8 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
 
   useEffect(() => {
     fetchSummary();
+    const stop = onResume(fetchSummary);
+    return () => { request.current++; stop(); };
   }, [fetchSummary]);
 
   useInviteDeadline(vm ? Date.parse(vm.responseDeadline) : undefined, fetchSummary);

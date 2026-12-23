@@ -14,6 +14,20 @@ import type {
 import type { SlotState } from "@/types/meeting";
 import { ApiError, apiGet, apiPost, authGet, authPost } from "./api";
 
+import { removeStoredGuest } from "./participantStorage";
+
+// 다른 탭에서 PIN 복구나 참여자 전환을 마쳤다면 새 세션은 유지한다.
+async function guestRequest<T>(request: Promise<T>, meetingId: number, editToken: string, participantId?: number) {
+  try {
+    return await request;
+  } catch (error) {
+    if (participantId && error instanceof ApiError && error.code === "PARTICIPANT_EDIT_TOKEN_INVALID") {
+      try { removeStoredGuest(meetingId, { participantId, editToken }); } catch { /* 원래 인증 오류를 전달한다. */ }
+    }
+    throw error;
+  }
+}
+
 const TZ = "Asia/Seoul";
 
 // 화면(SlotState 소문자) ↔ 계약(AvailabilityStatus 대문자)
@@ -139,9 +153,9 @@ export async function fetchMyPicks(
 ) {
   const path = `/api/meetings/${meetingId}/availability/me`;
   const me = editToken !== null
-    ? await apiGet<MyAvailability>(path, {
+    ? await guestRequest(apiGet<MyAvailability>(path, {
         "X-Participant-Edit-Token": editToken,
-      })
+      }), meetingId, editToken, participantId)
     : await authGet<MyAvailability>(path);
   if (participantId !== undefined && me.participantId !== participantId) {
     throw new ApiError("PARTICIPANT_EDIT_TOKEN_INVALID", "참여 정보가 바뀌었어요. 초대 링크에서 다시 참여해 주세요.", 401);
@@ -166,8 +180,8 @@ export function submitAvailability(
   const path = `/api/meetings/${meetingId}/availability`;
   // 회원(editToken null)은 JWT, 비회원은 edit_token 헤더.
   return editToken !== null
-    ? apiPost<SubmitAvailabilityResponse>(path, body, {
+    ? guestRequest(apiPost<SubmitAvailabilityResponse>(path, body, {
         "X-Participant-Edit-Token": editToken,
-      })
+      }), meetingId, editToken, participantId)
     : authPost<SubmitAvailabilityResponse>(path, body);
 }

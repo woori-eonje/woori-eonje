@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/primitives";
 import { login, signup } from "@/lib/auth";
-import { ApiError, getToken } from "@/lib/api";
+import { ApiError, getToken, storageAvailable, storageNotice } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 
 // useSearchParams 는 정적 프리렌더 시 Suspense 경계가 필요하다(Next 빌드 요구).
@@ -54,6 +54,7 @@ function LoginForm() {
 
   const handleSubmit = async () => {
     if (!valid || loading) return;
+    if (!storageAvailable()) { setError(storageNotice); return; }
     setLoading(true);
     setError(null);
     try {
