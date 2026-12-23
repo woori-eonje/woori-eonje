@@ -39,6 +39,7 @@ export function storageAvailable() {
 
 // 회원 세션은 계정 변경 시 재등록한다. 별도 PIN으로 관리되는 비회원 키는 유지한다.
 function clearMemberSessions() {
+  try { sessionStorage.removeItem("whenwe:new-meeting"); } catch { /* 탭 저장소 차단 */ }
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith("whenwe:member:")) localStorage.removeItem(key);
   }
@@ -84,7 +85,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     const err = new ApiError(body.error.code, body.error.message, res.status, body.error.retryAt);
     if (err.code === "UNAUTHENTICATED" && typeof window !== "undefined") {
       clearToken();
-      window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
+      window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + (window.location.pathname === "/meetings" ? window.location.search : ""))}`;
     }
     throw err;
   }

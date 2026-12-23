@@ -67,7 +67,8 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   useEffect(() => {
     fetchSummary();
     const stop = onResume(fetchSummary);
-    return () => { request.current++; stop(); };
+    const invalidate = () => { request.current += 1; };
+    return () => { invalidate(); stop(); };
   }, [fetchSummary]);
 
   useInviteDeadline(vm ? Date.parse(vm.responseDeadline) : undefined, fetchSummary);
