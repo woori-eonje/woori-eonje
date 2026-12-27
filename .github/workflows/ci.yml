@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# 같은 PR에 새 커밋이 오면 이전 실행은 취소한다.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # prisma 명령에 필요하다(설치 중 generate 는 값만 있으면 되고 접속하지 않는다).
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/whenwe_e2e
+
+jobs:
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Node·PostgreSQL 버전은 운영 서버와 맞춘다.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @whenwe/types build
+      # package.json 의 lint 는 --fix 라 CI 에서는 고치지 않고 검사만 한다.
+      - name: Lint
+        run: pnpm --filter api exec eslint "{src,test}/**/*.ts"
+      # 빌드와 jest 는 테스트 코드의 타입을 검사하지 않아 따로 확인한다.
+      - name: Type check
+        run: pnpm --filter api exec tsc --noEmit
+      - name: Build
+        run: pnpm --filter api build
+      - name: Unit tests
+        run: pnpm --filter api test
+      - name: E2E tests (빈 DB에 마이그레이션 적용 포함)
+        run: pnpm --filter api test:e2e
+        env:
+          E2E_DATABASE_URL: ${{ env.DATABASE_URL }}
+      - name: Prisma 스키마와 마이그레이션이 일치하는지 확인
+        run: pnpm --filter api exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 빌드는 Vercel 이 PR마다 확인한다.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # 테스트가 .ts 를 직접 불러온다
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @whenwe/types build
+      - name: Lint
+        run: pnpm --filter web lint
+      - name: Type check
+        run: pnpm --filter web exec tsc --noEmit
+      - name: Unit tests
+        run: node --test tests/*.mjs
+        working-directory: apps/web

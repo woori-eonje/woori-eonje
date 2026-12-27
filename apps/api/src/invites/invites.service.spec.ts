@@ -98,7 +98,7 @@ function makeInvitesFakePrisma(
         data,
       }: {
         where: FakeParticipantWhere;
-        data: Partial<FakeParticipantRow> & {
+        data: Partial<Omit<FakeParticipantRow, 'pinFailedAttempts'>> & {
           pinFailedAttempts?: number | { increment: number };
         };
       }) => {
