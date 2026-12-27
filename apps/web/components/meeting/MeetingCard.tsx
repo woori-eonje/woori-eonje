@@ -7,7 +7,7 @@ import type { Meeting } from "@/types/meeting";
 
 function resolveHref(meeting: Meeting): string {
   if (meeting.role === "PARTICIPANT") return `/meetings/${meeting.id}/participant`;
-  if (meeting.status === "CONFIRMED") return `/meetings/${meeting.id}/confirmed`;
+  if (meeting.status === "CONFIRMED" || meeting.status === "CLOSED") return `/meetings/${meeting.id}/confirmed`;
   return meeting.status === "READY_TO_CONFIRM"
     ? `/meetings/${meeting.id}/dashboard?tab=recommendations`
     : `/meetings/${meeting.id}/dashboard`;

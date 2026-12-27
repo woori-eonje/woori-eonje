@@ -74,7 +74,7 @@ export class InvitesService {
       );
     }
     if (
-      meeting.status !== 'CONFIRMED' ||
+      (meeting.status !== 'CONFIRMED' && meeting.status !== 'CLOSED') ||
       !meeting.confirmedStartAt ||
       !meeting.confirmedEndAt
     ) {

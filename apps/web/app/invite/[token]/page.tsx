@@ -57,7 +57,7 @@ function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
           display: "flex", flexDirection: "column", gap: 6,
         }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: "var(--color-primary)", letterSpacing: "0.04em" }}>
-            일정 확정됨
+            {dto.status === "CLOSED" ? "종료된 모임" : "일정 확정됨"}
           </div>
           <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.03em" }}>{dto.title}</div>
           <InviteProgress invite={dto} />
@@ -135,12 +135,9 @@ export default async function InviteJoinPage({ params }: { params: Promise<{ tok
     return <InfoScreen {...errorText} />;
   }
 
-  if (dto.status === "CONFIRMED") {
+  // 약속이 끝난(CLOSED) 뒤에도 확정 일정과 캘린더는 계속 보여준다(ADR 0004, #92).
+  if (dto.status === "CONFIRMED" || dto.status === "CLOSED") {
     return <ConfirmedScreen dto={dto} token={token} />;
-  }
-
-  if (dto.status === "CLOSED") {
-    return <InfoScreen title="종료된 모임이에요" body="이 모임은 이미 종료됐어요." />;
   }
 
   const vm = toInviteVM(dto);
