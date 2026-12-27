@@ -53,7 +53,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
 
   const fetchConfirmedData = useCallback(() => {
     getMeeting(Number(id)).then(current => {
-      if (current.status !== "CONFIRMED") {
+      if (current.status !== "CONFIRMED" && current.status !== "CLOSED") {
         router.replace(`/meetings/${id}/dashboard`);
         return;
       }
@@ -141,7 +141,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
       <TopBar
         title="확정된 일정"
         onBack={() => router.back()}
-        right={<StatusPill status="CONFIRMED" />}
+        right={<StatusPill status={meeting.status === "CLOSED" ? "CLOSED" : "CONFIRMED"} />}
       />
 
       <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 16 }}>

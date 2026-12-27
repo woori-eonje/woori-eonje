@@ -280,9 +280,9 @@ export interface InvitePublic {
   availableEndTime: string;
   /** ISO 8601 date-time */
   responseDeadline: string;
-  /** ISO 8601 date-time — CONFIRMED 일 때만, 아니면 null */
+  /** ISO 8601 date-time — CONFIRMED·CLOSED 일 때만, 아니면 null */
   confirmedStartAt: string | null;
-  /** ISO 8601 date-time — CONFIRMED 일 때만, 아니면 null */
+  /** ISO 8601 date-time — CONFIRMED·CLOSED 일 때만, 아니면 null */
   confirmedEndAt: string | null;
   /** 모임장 계정 닉네임 */
   organizerName: string;
