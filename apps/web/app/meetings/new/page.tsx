@@ -609,7 +609,7 @@ export default function WizardPage() {
         <>
           <div className={styles.created}>
             <header>
-              <h2>{STEPS[3].q}</h2>
+              <h2 className="created-title">{STEPS[3].q}</h2>
               <p>초대 링크를 받은 분은 로그인 없이 참여할 수 있어요.</p>
             </header>
               <div className={styles.envelope}>

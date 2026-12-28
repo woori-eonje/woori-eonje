@@ -10,7 +10,7 @@ import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
-import { TopBar, Button, StatusPill } from "@/components/primitives";
+import { TopBar, Button, StatusPill, Logo } from "@/components/primitives";
 import { Calendar, Share } from "@/components/icons";
 import { getMeeting, getRecommendations, getVoteDetails, listParticipants } from "@/lib/meetings";
 import { ApiError, getToken } from "@/lib/api";
@@ -139,23 +139,27 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
     : null;
 
   return (
-    <div className="screen sky-confirmed">
+    <main className="sky-completion">
+      <div className="completion-brand"><Logo /></div>
+      <div className={`screen sky-confirmed owner-result${meeting.status === "CLOSED" ? " past" : ""}`}>
+      <section className="owner-time">
       <TopBar
         title="확정된 일정"
         onBack={() => router.back()}
         right={<StatusPill status={meeting.status === "CLOSED" ? "CLOSED" : "CONFIRMED"} />}
       />
 
-      <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="owner-ticket">
 
         {actionError && <p role="alert" className="t-cap" style={{ color: "var(--color-error)" }}>{actionError}</p>}
 
-        <h1>{meeting.status === "CLOSED" ? "종료된 모임이에요" : "모임 일정이 확정됐어요!"}</h1>
+        <h1>{meeting.status === "CLOSED" ? meeting.title : "모임 일정이 확정됐어요!"}</h1>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12, position: "relative", overflow: "hidden" }}>
 
 
           <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{meeting?.title ?? "모임"} · 확정</div>
           <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, lineHeight: 1.2, letterSpacing: "-0.04em" }}>
+            {meeting.confirmedStartAt && <span className="date-leaf" aria-hidden="true">{formatInTimeZone(meeting.confirmedStartAt, TZ, "d")}</span>}
             {confirmedDateLine ?? <span className="skeleton" style={{ display: "inline-block", width: 80, height: 28, borderRadius: 8 }} />}<br />
             {confirmedTimeLine ?? <span className="skeleton" style={{ display: "inline-block", width: 140, height: 28, borderRadius: 8 }} />}
           </h2>
@@ -163,6 +167,12 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           <p className="t-body2">{meeting?.description ?? ""}</p>
         </div>
 
+        <button className="download-time" onClick={handleCalendar}>
+          <Calendar size={18} color="currentColor" /> 캘린더 파일 다운로드 (.ics)
+        </button>
+      </div>
+      </section>
+      <section className="owner-details">
         {/* Participants */}
         <div className="card tight" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="t-cap" style={{ color: "var(--color-text-2)", fontWeight: 800, textTransform: "uppercase" as const, letterSpacing: "0.04em" }}>
@@ -204,31 +214,6 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           )}
         </div>
 
-        {/* Calendar row */}
-        <div className="card tight" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{
-            width: 38, height: 38, borderRadius: 12,
-            background: "var(--color-primary-soft)",
-            display: "inline-flex", alignItems: "center", justifyContent: "center",
-          }}>
-            <Calendar size={20} color="var(--color-primary)" />
-          </span>
-          <div style={{ flex: 1 }}>
-            <div className="t-body" style={{ fontWeight: 700 }}>캘린더 파일 받기</div>
-            <div className="t-cap">다운로드한 .ics 파일을 캘린더에서 열어 주세요.</div>
-          </div>
-          <button
-            onClick={handleCalendar}
-            style={{
-              background: "var(--color-primary-soft)", color: "var(--color-primary)",
-              border: "none", borderRadius: 10, padding: "6px 12px",
-              fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
-            }}
-          >
-            다운로드
-          </button>
-        </div>
-
         <div className="card tight" style={{ display: "grid", gap: 10 }}>
           <MeetingShare meeting={meeting} kind="result" busy={renewing} />
           <label className="t-cap" htmlFor="result-link">결과 조회 링크</label>
@@ -249,8 +234,6 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
             ? <>복사한 일정에 결과 조회 링크가 포함돼요. {inviteSharingNotice}</>
             : "확정 일정을 복사해 참여자에게 알려 주세요."}
         </div>
-      </div>
-
       <div className="bottom-bar">
         <Button
           block
@@ -273,6 +256,8 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           내 모임 목록으로 →
         </button>
       </div>
-    </div>
+      </section>
+      </div>
+    </main>
   );
 }

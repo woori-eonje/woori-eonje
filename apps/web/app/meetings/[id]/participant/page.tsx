@@ -1,5 +1,7 @@
 "use client";
 
+import { Mascot } from "@/components/SkyArt";
+
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { InvitePublic } from "@whenwe/types";
@@ -73,7 +75,7 @@ function Detail({ mid }: { mid: number }) {
     <main className="screen sky-detail">
       <TopBar title="참여한 모임" onBack={back} />
       <div className="scroll" style={{ padding: 18 }}>
-        <div style={{ maxWidth: 600, margin: "auto", display: "grid", gap: 16, overflowWrap: "anywhere" }}>
+        <div className="participant-detail">
           {vm && (
             <>
               <section className="card" style={{ display: "grid", gap: 8 }}>
@@ -92,11 +94,12 @@ function Detail({ mid }: { mid: number }) {
               </section>
             </>
           )}
-          {error ? <div className="card" role="alert">
+          {error ? <div className="card response-error" role="alert">
+            <Mascot pose="lost" />
             <p className="t-body2">{error}</p>
-            <Button outline onClick={() => { setError(null); setAttempt(n => n + 1); }}>다시 시도</Button>
+            <Button primary block onClick={() => { setError(null); setAttempt(n => n + 1); }}>다시 시도</Button>
           </div> : !answer ? <p role="status">불러오는 중…</p> : (
-            <section className="card" style={{ display: "grid", gap: 12 }}>
+            <section className="card personal-vote">
               <h2 className="t-h3" style={{ overflowWrap: "anywhere" }}>내 응답 · {answer.mine.guestName}</h2>
               {!Object.keys(answer.mine.picks).length && <p className="t-body2">아직 제출한 응답이 없어요.</p>}
               {answer.days.map(day => (

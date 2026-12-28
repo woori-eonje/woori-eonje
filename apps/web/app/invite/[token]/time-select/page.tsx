@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
 import styles from "./select.module.css";
 import { Logo } from "@/components/primitives";
+import { ConfirmAction } from "@/components/ConfirmAction";
+import { CopyScopePicker } from "@/components/time-select/CopyScopePicker";
 import { markSubmission } from "../submission";
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
@@ -46,6 +48,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [days, setDays] = useState<DayGroup[]>([]);
   const [activeDate, setActiveDate] = useState<string>("");
   const [mode, setMode] = useState<SlotState>("available");
+  const [pending, setPending] = useState<{ next: Picks; changed: number; removed: number; reset?: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ selection: Picks; message: string } | null>(null);
   const [copyScope, setCopyScope] = useState<CopyScope>("copy-all");
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [overwrite, setOverwrite] = useState(false);
@@ -79,6 +83,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   }, [channelName]);
 
   const load = useCallback(async (discardDraft = false) => {
+    setPending(null);
+    setFeedback(null);
     setLoading(true);
     setLoadError(null);
     setSubmitError(null);
@@ -275,12 +281,18 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     }
   };
 
+  function applyQuick(next: Picks, message: string) {
+    setPicks(next);
+    setFeedback({ selection: next, message });
+    setPending(null);
+  }
+
   const onQuick = (
     kind: "reset" | "clear-day" | "fill-day" | CopyScope,
   ) => {
-    if (!activeDay) return;
+    if (!activeDay || submitting || latest || slotsChanged) return;
     if (kind === "reset") {
-      if (window.confirm("모든 날짜의 선택을 지울까요?")) setPicks({});
+      setPending({ next: {}, changed: 0, removed: 0, reset: true });
       return;
     }
     if (kind === "clear-day" || kind === "fill-day") {
@@ -289,18 +301,24 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         if (kind === "clear-day") delete next[slotId];
         else next[slotId] = mode;
       }
-      setPicks(next);
+      applyQuick(next, kind === "clear-day" ? "현재 날짜의 선택을 지웠어요." : activeDay.label + " 전체를 " + MODE_LABEL[mode] + " 상태로 표시했어요.");
       return;
     }
     const { next, changed, removed } = copyDay(days, activeDay, picks, kind, overwrite);
-    if ((changed || removed) && !window.confirm(`기존 응답 ${changed}칸이 바뀌고 ${removed}칸이 지워져요. 적용할까요?`)) return;
-    setPicks(next);
+    if (changed || removed) {
+      setPending({ next, changed, removed });
+      return;
+    }
+    const added = Object.keys(next).length - Object.keys(picks).length;
+    applyQuick(next, added ? added + "칸에 복사했어요." : "복사할 빈칸이 없어요.");
   };
 
   const comparison = latest && draftSource ? comparePicks(draftSource.saved, picks, latest.picks) : null;
   const resolveChanges = (selection: Picks) => {
     if (!latest || !draftSource) return;
     setDraftSource({ ...draftSource, saved: latest.picks, version: latest.version });
+    setPending(null);
+    setFeedback(null);
     setPicks(selection);
     setLatest(null);
     setOtherSave(false);
@@ -365,7 +383,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         }
       }
       if (!verifyParticipant(participant, vm.meetingId)) return;
-      markSubmission(token);
+      markSubmission(token, !!editing);
       router.push(`/invite/${token}/submitted`);
     } catch (e) {
       if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
@@ -444,10 +462,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
       </section>
       <section className={styles.picker}>
-        <div className={styles.heading}><h1>언제 만날 수 있어요?</h1><span className="pill ok">● 응답 수집 중</span></div>
+        <div className={styles.heading}><h1>언제 만날 수 있어요?</h1><span className="pill ok">{editing ? "응답 수정 중" : "● 응답 수집 중"}</span></div>
       {days.length > 0 && <div className={styles.week} inert={submitting || !!latest || slotsChanged}>
         <h2><span>1</span>날짜 선택</h2>
-        <WeeklyPattern days={days} startHour={vm.startHour} picks={picks} onApply={setPicks} />
+        {editing && !feedback && picks === draftSource.saved && (
+          <p role="status" className={styles.feedback}>저장한 응답 {Object.keys(picks).length}칸을 불러왔어요.</p>
+        )}
+        <WeeklyPattern key={draftSource?.version} days={days} startHour={vm.startHour} picks={picks} onApply={setPicks} />
       </div>}
 
       {/* Date tabs */}
@@ -489,7 +510,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </button>
         </div>
       ) : (
-        <div className={styles.controls} inert={submitting}>
+        <div className={styles.controls} inert={submitting || !!latest || slotsChanged}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <h2><span>2</span>응답 상태 선택</h2>
             <ModeToggle value={mode} onChange={setMode} />
@@ -498,7 +519,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           <div className={styles.quick}>
             <h2><span>3</span>가능한 시간을 눌러 주세요</h2>
           <details>
-            <summary className="t-body2" style={{ padding: "10px 14px", fontWeight: 800, cursor: "pointer" }}>빠른 설정</summary>
+            <summary className="t-body2">빠른 설정</summary>
           <div style={{
             display: "flex", flexDirection: "column", gap: 12,
             padding: 14, borderRadius: 16,
@@ -506,7 +527,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div>
-                <div className="t-cap">현재 날짜를 먼저 완성한 뒤 다른 날짜에 복사하세요.</div>
+                <div className="t-cap"><b>{activeDay?.label} 시간 설정</b></div>
               </div>
               <button
                 type="button"
@@ -533,23 +554,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             <div style={{ height: 1, background: "var(--color-line)" }} />
 
             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label htmlFor="copy-scope" className="t-cap" style={{ fontWeight: 700 }}>현재 날짜 선택 일괄 적용</label>
+              <label htmlFor="copy-scope" className="t-cap" style={{ fontWeight: 700 }}>이날의 응답을 다른 날짜에 복사</label>
               <label className="t-cap">
                 <input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} /> 기존 응답 덮어쓰기
               </label>
               <p className="t-cap">{overwrite ? "현재 날짜의 빈칸도 복사돼요." : "다른 날짜의 빈칸만 채워요."}</p>
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8 }}>
-                <select
-                  id="copy-scope"
-                  className="input"
-                  value={copyScope}
-                  onChange={(event) => setCopyScope(event.target.value as CopyScope)}
-                  style={{ minWidth: 0 }}
-                >
-                  <option value="copy-all">모든 날짜에</option>
-                  <option value="copy-weekdays">평일에만</option>
-                  <option value="copy-weekends">주말에만</option>
-                </select>
+                <CopyScopePicker value={copyScope} onChange={setCopyScope} />
                 <button className="chip" style={{ justifyContent: "center", paddingInline: 18, height: 48, borderRadius: "var(--radius-md)" }} onClick={() => onQuick(copyScope)} disabled={!activeDayHasPicks}>
                   적용
                 </button>
@@ -558,6 +569,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </div>
 
           </details>
+          {feedback?.selection === picks && <p className={styles.feedback} role="status">{feedback.message}</p>}
           </div>
           <p className="t-cap">여러 칸을 선택할 수 있어요. 다시 누르면 해제돼요.</p>
 
@@ -589,7 +601,22 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         </div>
       )}
       </section>
-      {/* Sticky bottom CTA */}
+      {pending && !slotsChanged && !latest && (
+        <ConfirmAction title={pending.reset ? "모든 날짜의 선택을 지울까요?" : "기존 응답을 덮어쓸까요?"}
+          action={pending.reset ? "전체 초기화" : "덮어쓰기"} onCancel={() => setPending(null)}
+          onConfirm={() => applyQuick(pending.next, pending.reset ? "모든 선택을 지웠어요." : "기존 응답에 덮어썼어요.")}>
+          {pending.reset ? <>다른 날짜에 고른 <strong>모든 선택</strong>이 지워져요. 제출한 응답은 수정 완료를 눌러야 바뀌어요.</> : <>
+            기존 응답 {pending.changed}칸이 바뀌고 <strong>{pending.removed}칸이 지워져요.</strong>
+            <ul>
+              {days.flatMap(day => day.slots.filter(s => picks[s.slotId] && picks[s.slotId] !== pending.next[s.slotId])
+                .map(({ slotId, timeLabel }) => (
+                  <li key={slotId}>{day.label} {timeLabel} · {MODE_LABEL[picks[slotId]]} → {MODE_LABEL[pending.next[slotId]] ?? "미응답"}</li>
+                )))}
+            </ul>
+            덮어쓰지 않은 시간은 원래대로 남아요.
+          </>}
+        </ConfirmAction>
+      )}
       <div className="bottom-bar" style={latest ? { maxHeight: "50dvh", overflowY: "auto" } : undefined}>
         {slotsChanged && (
           <div role="alert">

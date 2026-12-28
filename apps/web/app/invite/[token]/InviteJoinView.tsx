@@ -1,6 +1,7 @@
 "use client";
 
 import { MemberResponse } from "@/components/meeting/MemberResponse";
+import { takeGuestNotice } from "./submission";
 import { organizerParticipationEnabled } from "@/lib/organizerParticipation";
 
 import { useState, useEffect, useRef } from "react";
@@ -44,6 +45,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
   const [saved, setSaved] = useState<StoredParticipant | null>(null);
   const [checking, setChecking] = useState(true);
   const [restoreError, setRestoreError] = useState(false);
+  const [forgotten, setForgotten] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [guestMode, setGuestMode] = useState<"register" | "restore">("register");
@@ -91,6 +93,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       restoreStoredParticipant(vm.meetingId, token)
         .then(async (prior) => {
           if (!active) return;
+          if (!prior && takeGuestNotice(vm.meetingId)) setForgotten(true);
           if (!storageAvailable()) setSessionNotice(storageNotice);
           if (prior?.editToken) {
             try {
@@ -211,10 +214,10 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       category={vm.categoryLabel === "스터디" ? "study" : vm.categoryLabel === "비즈니스" ? "business" : "friend"}
     />
   );
-  const letter = (
+  const invitation = (isOwner = false) => (
     <div className={styles.invitation}>
       <h1>
-        {vm.organizerName ? (
+        {isOwner ? <>내가 만든<br />모임이에요</> : vm.organizerName ? (
           <>
             <b>{vm.organizerName}</b>님이
             <br /> 초대했어요!
@@ -275,8 +278,8 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
           <Logo />
         </div>
         <div className={styles.formGrid}>
-          <aside>{letter}</aside>
           <section className={styles.guest}>
+            <div className={styles.guestIntro}>
             <header>
               {!isLoggedIn && (
                 <button
@@ -298,9 +301,11 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
               )}
               {isLoggedIn ? "모임 참여" : restoring ? "기존 응답 불러오기" : "비회원으로 입장"}
             </header>
-            <div className={styles.fields}>
               {MeetingInfoCard}
-              <h2>{restoring ? "참여 정보를 입력해 주세요" : "어떤 이름으로 참여할까요?"}</h2>
+            </div>
+            <div className={styles.guestForm}>
+            <div className={styles.fields}>
+              <h2>{restoring ? "기존 응답 불러오기" : "어떤 이름으로 참여할까요?"}</h2>
               <form
                 id="join-form"
                 inert={submitting}
@@ -429,38 +434,16 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGuestMode((current) => (current === "register" ? "restore" : "register"));
-                        setPin("");
-                        setPinConfirm("");
-                        resetErrors();
-                      }}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "var(--color-primary)",
-                        fontFamily: "inherit",
-                        fontSize: 13,
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        padding: 0,
-                        textAlign: "center",
-                      }}
-                    >
-                      {guestMode === "register"
-                        ? "이미 참여했나요? 기존 응답 불러오기"
-                        : "처음 참여하시나요? 새로 참여하기"}
-                    </button>
+
                   </>
                 )}
               </form>
             </div>
 
             <div className={styles.action}>
+              {restoring && limit.canRetry && !error && <p role="status" className={styles.notice}>이제 다시 시도할 수 있어요. 닉네임과 참여 PIN을 확인해 주세요.</p>}
               {limited && (
-                <div className="t-cap" style={{ textAlign: "center" }}>
+                <div className={styles.limited}>
                   <p role="alert">{limit.reason}</p>
                   <p role="timer">
                     {Math.floor(limit.seconds / 60)}분 {limit.seconds % 60}초 후에 다시 시도할 수 있어요.
@@ -485,6 +468,33 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
                     ? "기존 응답 불러오기"
                     : "참여 시작"}
               </Button>
+              {!isLoggedIn && (
+            <button
+              type="button" disabled={submitting}
+              onClick={() => {
+                setGuestMode((current) => (current === "register" ? "restore" : "register"));
+                setPin("");
+                setPinConfirm("");
+                resetErrors();
+              }}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--color-primary)",
+                fontFamily: "inherit",
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: "pointer",
+                padding: 0,
+                textAlign: "center",
+              }}
+            >
+              {guestMode === "register"
+                ? "이미 참여했나요? 기존 응답 불러오기"
+                : "처음 참여하시나요? 새로 참여하기"}
+            </button>
+              )}
+            </div>
             </div>
           </section>
         </div>
@@ -497,13 +507,15 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         meetingId={vm.meetingId}
         deadline={vm.responseDeadline}
         inviteUrl={`/invite/${token}`}
-        renderInvite={(guestName, action) => (
+        renderInvite={(guestName, action, isOwner, responded) => (
           <main className={styles.page}>
             <div className={styles.brand}><Logo /></div>
             <div className={styles.grid}>
-              {letter}
-              <section className={styles.choices}>
-                <h2 style={{ overflowWrap: "anywhere" }}>{guestName}님으로 참여 중이에요.</h2>
+              {invitation(isOwner)}
+              <section className={styles.choices + " " + styles.reentry}>
+                {isOwner && <span className="pill ok">모임장</span>}
+                <h2 style={{ overflowWrap: "anywhere" }}>{guestName}님으로 참여 중이에요</h2>
+                <p className="t-body2">{responded ? "응답을 제출했어요. 마감 전까지 내 응답을 수정할 수 있어요." : "아직 응답을 제출하지 않았어요. 참여할 수 있는 시간을 선택해 주세요."}</p>
                 {action}
               </section>
             </div>
@@ -522,9 +534,10 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         <Logo />
       </div>
       <div className={styles.grid}>
-        {letter}
-        <section className={styles.choices}>
-          <h2>어떻게 참여할까요?</h2>
+        {invitation()}
+        <section className={saved ? styles.choices + " " + styles.resume : styles.choices}>
+          {!saved && !forgotten && <h2>어떻게 참여할까요?</h2>}
+          {forgotten && <p role="status" className={styles.notice}>이 기기에서 참여 정보를 지웠어요. 제출한 응답은 그대로 남아 있어요.</p>}
           {checking && (
             <p className="t-cap" role="status">
               이 기기의 참여 정보를 확인하고 있어요.
@@ -546,6 +559,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
           {saved && !checking && (
             <div className="card tight" style={{ display: "grid", gap: 12 }}>
               <strong>{saved.guestName}님으로 참여 중이에요</strong>
+              <p className="t-body2">마감 전까지 내 응답을 수정할 수 있어요.</p>
               <Button
                 block
                 primary
@@ -561,7 +575,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
               >
                 이어서 하기
               </Button>
-              <ForgetGuestButton meetingId={vm.meetingId} participant={saved} onForgot={() => setSaved(null)} />
+              <ForgetGuestButton meetingId={vm.meetingId} participant={saved} onForgot={() => { setSaved(null); setForgotten(true); }} />
             </div>
           )}
 

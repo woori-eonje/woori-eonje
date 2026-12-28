@@ -6,6 +6,7 @@ import { useInviteDeadline } from "@/app/invite/[token]/useInviteDeadline";
 import { Button } from "@/components/primitives";
 import { ApiError, getToken, storageNotice } from "@/lib/api";
 import { fetchMemberAvailability } from "@/lib/availability";
+import { listMeetings } from "@/lib/meetings";
 import { canOpenResponse, memberResponse, responsePath } from "@/lib/organizerParticipation";
 import { saveParticipant } from "@/lib/participant";
 import { onResume } from "@/lib/resume";
@@ -16,7 +17,7 @@ type Props = {
   deadline: string;
   source: "created" | "dashboard" | "invite";
   organizer?: ReturnType<typeof memberResponse> | null;
-  renderInvite?: (guestName: string, action: ReactNode) => ReactNode;
+  renderInvite?: (guestName: string, action: ReactNode, isOwner: boolean, responded: boolean) => ReactNode;
   children?: ReactNode;
 };
 
@@ -30,6 +31,7 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, rende
   const expires = Date.parse(deadline);
   const [expired, setExpired] = useState(() => !canOpenResponse(expires, Date.now()));
   const [inviteMember, setMember] = useState<ReturnType<typeof memberResponse> | null>();
+  const [isOwner, setIsOwner] = useState(false);
   const member = source === "invite" ? inviteMember : organizer;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -56,6 +58,11 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, rende
         const mine = memberResponse(await fetchMemberAvailability(meetingId));
         if (current !== request || !checkAccount()) return;
         setMember(mine);
+        // 공개 초대 정보에는 모임장 ID가 없다. 닉네임은 권한 판별에 사용하지 않는다.
+        void listMeetings().then(meetings => {
+          if (current !== request || !checkAccount()) return;
+          setIsOwner(meetings.some(m => m.meetingId === meetingId && m.role === "ORGANIZER"));
+        }).catch(() => { /* 목록 조회가 실패해도 본인 응답을 열 수 있다. */ });
         setFailed(false);
       } catch (e) {
         // 로그인 만료 시 공통 클라이언트의 로그인 리다이렉트를 방해하지 않는다.
@@ -108,9 +115,9 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, rende
   };
   const action = <div style={{ display: "grid", gap: 8, width: "100%" }}>
     {storageError && <p role="alert" className="t-cap">{storageNotice}</p>}
-    <Button block variant={source === "dashboard" ? "secondary" : "primary"} onClick={enter}>
+    <Button block primary onClick={enter}>
       {member.label}
     </Button>
   </div>;
-  return source === "invite" && renderInvite ? renderInvite(member.participant.guestName, action) : action;
+  return source === "invite" && renderInvite ? renderInvite(member.participant.guestName, action, isOwner, member.responded) : action;
 }

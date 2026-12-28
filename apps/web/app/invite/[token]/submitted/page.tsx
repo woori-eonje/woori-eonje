@@ -5,14 +5,14 @@ import { Mascot } from "@/components/SkyArt";
 import { onResume } from "@/lib/resume";
 import { useRef, use, useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { TopBar, Button } from "@/components/primitives";
+import { TopBar, Button, Logo } from "@/components/primitives";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
 import { restoreStoredParticipant, type StoredParticipant } from "@/lib/participant";
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
 import { fetchMyPicks, fetchSlots } from "@/lib/availability";
 import { ApiError } from "@/lib/api";
-import { recentlySubmitted } from "../submission";
+import { markGuestCleared, recentlySubmitted, wasEdited } from "../submission";
 import { getApiErrorMessage } from "@/lib/errors";
 import { ForgetGuestButton } from "../ForgetGuestButton";
 import type { SlotState } from "@/types/meeting";
@@ -117,22 +117,19 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   }
 
   return (
-    <div className="screen sky-result">
-      <TopBar title={vm.title} />
+    <main className="sky-completion">
+      <div className="completion-brand"><Logo /></div>
+      <div className="screen sky-result">
+      <section className="reply-heading">
+        <TopBar title={vm.title} />
 
-      <div className="scroll" style={{
-        padding: "16px 20px",
-        display: "flex", flexDirection: "column", gap: 18,
-        alignItems: "center", textAlign: "center", flex: 1,
-      }}>
         <Mascot pose="wave" />
-        <h2 className="t-h1" style={{ marginTop: 4 }}>응답을 보냈어요</h2>
+        <h2 className="t-h1" style={{ marginTop: 4 }}>{wasEdited(token) ? "수정한 응답을 저장했어요" : "응답을 보냈어요"}</h2>
         <p className="t-body" style={{ color: "var(--color-text-2)", maxWidth: 280 }}>
           마감 전까지 응답을 수정할 수 있어요. 확정된 일정도 이 초대 링크에서 확인해 주세요.
-          {respondent.editToken !== null && (
-            <span style={{ display: "block", marginTop: 8 }}>다른 기기에서 수정하려면 닉네임과 참여 PIN을 기억해 주세요.</span>
-          )}
         </p>
+      </section>
+      <div className="reply-body">
 
         <section className="reply-summary">
           <h3>{respondent.guestName}님의 응답 요약</h3>
@@ -146,9 +143,9 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
         </section>
         {respondent.editToken !== null && (
           <div>
+            <p className="t-body2">다른 기기에서 수정하려면<br /><b>닉네임과 참여 PIN</b>을 기억해 주세요.</p>
             <ForgetGuestButton meetingId={vm.meetingId} participant={respondent}
-              onForgot={() => router.replace(`/invite/${token}`)} />
-            <p className="t-cap">이 기기에서 정보를 지워도 제출한 응답은 그대로 남아요.</p>
+              onForgot={() => { markGuestCleared(vm.meetingId); router.replace(`/invite/${token}`); }} />
           </div>
         )}
       </div>
@@ -169,6 +166,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
           모임 정보 다시 보기
         </Button>
       </div>
-    </div>
+      </div>
+    </main>
   );
 }

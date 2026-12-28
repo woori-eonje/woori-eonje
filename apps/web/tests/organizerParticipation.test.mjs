@@ -26,6 +26,7 @@ const member = { participantId: 41, guestName: "별", version: 0, items: [] };
 test("다른 기기에서도 서버가 확인한 회원 ID와 이름으로 시간 선택을 연다", () => {
   assert.deepEqual(memberResponse(member), {
     participant: { participantId: 41, guestName: "별", editToken: null },
+    responded: false,
     label: "내 시간 입력하기",
   });
 });
@@ -34,6 +35,7 @@ test("불가 응답만 있어도 수정으로 안내하고 30자 닉네임을 �
   const guestName = "가".repeat(30);
   const result = memberResponse({ ...member, guestName, items: [{ slotId: 3, status: "UNAVAILABLE" }] });
   assert.equal(result.participant.guestName, guestName);
+  assert.equal(result.responded, true);
   assert.equal(result.label, "내 응답 수정");
 });
 

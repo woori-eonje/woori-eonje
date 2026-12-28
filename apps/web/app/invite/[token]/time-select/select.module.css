@@ -93,3 +93,43 @@
   .layout :global(.bottom-bar) { grid-column: 1; border-radius: 0 0 24px 24px; padding: 24px 38px; }
   .controls :global(.slot) { min-height: 54px; }
 }
+
+.feedback { padding: 10px 14px; color: var(--color-primary); background: var(--we-color-surface-mint); border-radius: 12px; font-size: 14px; margin-top: 8px; }
+.picker details > summary { list-style: none; }
+.picker details > summary::after { content: " ⌄"; }
+.picker details[open] > summary::after { content: " ⌃"; }
+.picker details[open] { margin-top: 0; padding: 0; }
+.quick details > div { margin-top: 8px; background: var(--we-color-surface-mint) !important; }
+.quick button:disabled { opacity: .55; }
+.quick input { accent-color: var(--color-primary); }
+.layout:has(details[open]) :global(.bottom-bar) { position: static; margin-top: auto; }
+
+@media (min-width: 820px) {
+  .layout:has(details[open]) {
+    grid-template-columns: minmax(0,45fr) minmax(0,53fr);
+    grid-template-rows: auto auto auto auto auto auto auto 1fr auto;
+    position: relative;
+    isolation: isolate;
+  }
+  .layout:has(details[open])::before, .layout:has(details[open])::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; grid-row: 1/-1; border-radius: 24px; background: white;
+  }
+  .layout:has(details[open])::before { grid-column: 1; }
+  .layout:has(details[open])::after { grid-column: 2; }
+  .layout:has(details[open]) .intro { grid-column: 1; grid-row: 1/3; align-self: start; background: var(--we-color-surface-sky); }
+  .layout:has(details[open]) .picker, .layout:has(details[open]) .controls { display: contents; }
+  .layout:has(details[open]) .picker > :not(.controls), .layout:has(details[open]) .controls > * {
+    grid-column: 2; margin-inline: 24px; margin-bottom: 14px; min-width: 0;
+  }
+  .layout:has(details[open]) .heading { margin-top: 28px; }
+  .layout:has(details[open]) .picker .week:has(details[open]) { grid-column: 1; grid-row: 3/7; }
+  .layout:has(details[open]) .controls .quick:has(details[open]) { grid-column: 1; grid-row: 3/9; align-self: start; }
+  .layout:has(details[open]) .week:has(details[open]), .layout:has(details[open]) .quick:has(details[open]) { margin-top: 14px; }
+  .layout:has(details[open]) :global(.bottom-bar) { grid-row: 9; }
+  .layout:has(.week details[open]) .controls .quick:has(details[open]) { grid-row: 7/9; }
+  .layout:has(.week details[open]):not(:has(.quick details[open])) :global(.bottom-bar) { grid-column: 2; }
+  .layout:has(.week details[open]) .controls > :global(.slot-grid) { align-content: start; }
+  .layout:has(.quick details[open]) .controls > :global(.slot-grid) { margin-bottom: 28px; }
+  .layout:has(details[open]) .picker > :not(.controls), .layout:has(details[open]) .controls > * { align-self: start; }
+  .layout:has(details[open]) .picker .week:has(details[open]) { margin-bottom: 24px; }
+}

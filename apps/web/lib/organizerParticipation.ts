@@ -43,6 +43,7 @@ export function memberResponse({ participantId, guestName, items }: MyAvailabili
 function responseEntry(participantId: number, guestName: string, responded: boolean) {
   return {
     participant: { participantId, guestName, editToken: null },
+    responded,
     label: responded ? "내 응답 수정" : "내 시간 입력하기",
   };
 }
