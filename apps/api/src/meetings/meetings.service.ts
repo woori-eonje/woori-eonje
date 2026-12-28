@@ -1000,7 +1000,7 @@ export class MeetingsService {
   }
 
   // GET /api/meetings/:meetingId/calendar.ics — JWT + 모임장 소유.
-  // 확정(CONFIRMED + confirmed* 존재)된 모임만 .ics 텍스트를 반환한다. 미확정이면 409.
+  // 확정(CONFIRMED 또는 종료된 CLOSED + confirmed* 존재)된 모임만 .ics 텍스트를 반환한다. 미확정이면 409.
   async downloadCalendar(meetingId: number, userId: number): Promise<string> {
     const meeting = await this.prisma.meeting.findUnique({
       where: { id: meetingId },
@@ -1017,7 +1017,8 @@ export class MeetingsService {
     assertMeetingOwner(meeting, userId);
 
     if (
-      meeting.status !== MeetingStatus.CONFIRMED ||
+      (meeting.status !== MeetingStatus.CONFIRMED &&
+        meeting.status !== MeetingStatus.CLOSED) ||
       !meeting.confirmedStartAt ||
       !meeting.confirmedEndAt
     ) {

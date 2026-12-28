@@ -98,7 +98,7 @@ function makeInvitesFakePrisma(
         data,
       }: {
         where: FakeParticipantWhere;
-        data: Partial<FakeParticipantRow> & {
+        data: Partial<Omit<FakeParticipantRow, 'pinFailedAttempts'>> & {
           pinFailedAttempts?: number | { increment: number };
         };
       }) => {
@@ -691,10 +691,18 @@ describe('InvitesService.getInviteCalendar — 비회원 캘린더 파일(#33)',
     });
   });
 
+  it('약속이 끝나 종료된(CLOSED) 모임도 계속 받을 수 있다(#92, ADR 0004)', async () => {
+    const { service } = makeService({ ...confirmed, status: 'CLOSED' });
+
+    expect(await service.getInviteCalendar('invite-1')).toContain(
+      'DTSTART:20261220T100000Z',
+    );
+  });
+
   it('아직 확정 전이면 409(MEETING_NOT_CONFIRMED)', async () => {
     const { service } = makeService({
       ...confirmed,
-      status: 'CLOSED',
+      status: 'READY_TO_CONFIRM',
       confirmedStartAt: null,
       confirmedEndAt: null,
     });

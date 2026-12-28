@@ -141,6 +141,7 @@ describe('AvailabilityService.submitAvailability — 마감 후 수정 권한 �
     await expect(
       service.submitAvailability(1, 'edit-token-abc', undefined, {
         participantId: 10,
+        expectedVersion: 0,
         items: [{ slotId: 1, status: 'AVAILABLE' }],
       }),
     ).rejects.toMatchObject({ code: 'RESPONSE_DEADLINE_PASSED' });
