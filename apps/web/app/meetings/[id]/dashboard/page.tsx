@@ -1,5 +1,9 @@
 "use client";
 
+import { MemberResponse } from "@/components/meeting/MemberResponse";
+import { organizerParticipationEnabled, organizerResponse } from "@/lib/organizerParticipation";
+import { ParticipantName } from "@/components/meeting/ParticipantName";
+
 import { MeetingShare } from "@/components/meeting/MeetingShare";
 
 import { DeleteDialog } from "@/components/meeting/DeleteDialog";
@@ -72,8 +76,8 @@ function ParticipantStatusDetails({
             <div style={{ fontSize: 11, fontWeight: 800, color, marginBottom: 5 }}>{label} {people.length}명</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
               {people.map((person) => person && (
-                <span key={person.participantId} style={{ padding: "4px 8px", borderRadius: 999, background: bg, color, fontSize: 11, fontWeight: 700 }}>
-                  {person.guestName}{person.isRequired ? " · 필수" : ""}
+                <span key={person.participantId} style={{ maxWidth: "100%", padding: "4px 8px", borderRadius: 999, background: bg, color, fontSize: 11, fontWeight: 700 }}>
+                  <ParticipantName name={person.guestName} />{person.isRequired ? " · 필수" : ""}
                 </span>
               ))}
             </div>
@@ -301,7 +305,13 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
           <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
         </button>
         )}
-        {collecting && <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />}
+        {collecting && <>
+          {organizerParticipationEnabled && (
+            <MemberResponse source="dashboard" organizer={organizerResponse(meeting)}
+              meetingId={meeting.meetingId} inviteUrl={meeting.inviteUrl} deadline={meeting.responseDeadline} />
+          )}
+          <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />
+        </>}
         <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={m => {
           setCopied(false);
           setCopyError(null);
@@ -585,7 +595,9 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
           </div>
           {waiting && waiting.length > 0 && (
             <p className="t-body2" style={{ marginTop: 12, overflowWrap: "anywhere" }}>
-              <strong>미응답 {waiting.length}명</strong> · {waiting.map((p) => p.guestName).join(", ")}
+              <strong>미응답 {waiting.length}명</strong> · {waiting.map((p, i) => (
+                <span key={p.participantId}>{i > 0 && ", "}<ParticipantName name={p.guestName} /></span>
+              ))}
             </p>
           )}
           {voteDetailsError && !pickedData && (
@@ -725,7 +737,7 @@ function RequiredParticipantsPanel({
           >
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: "-0.015em", color: "var(--color-text)" }}>
-                {p.guestName}
+                <ParticipantName name={p.guestName} />
               </div>
               <div className="t-cap" style={{ marginTop: 1 }}>
                 {p.hasResponded ? "응답 완료" : "미응답"}
@@ -1261,7 +1273,9 @@ function Dashboard({ mid, tab, setTab }: {
           router.replace(`/meetings/${mid}/confirmed`);
           return;
         }
-        setMeeting(data);
+        setMeeting(data.status === "COLLECTING" && Date.parse(data.responseDeadline) <= Date.now()
+          ? { ...data, status: "READY_TO_CONFIRM" }
+          : data);
       })
       .catch((e: unknown) => {
         if (request !== meetingRequest.current) return;

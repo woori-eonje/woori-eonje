@@ -1,5 +1,7 @@
 "use client";
 
+import { ParticipantName } from "@/components/meeting/ParticipantName";
+
 import { MeetingShare } from "@/components/meeting/MeetingShare";
 
 import { use, useState, useEffect, useCallback } from "react";
@@ -195,8 +197,8 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
                 <div className="t-cap" style={{ color: group.color, fontWeight: 800, marginBottom: 5 }}>{group.label} {people.length}명</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {people.map((participant) => (
-                    <span key={participant.participantId} className="t-body2" style={{ display: "inline-flex", padding: "7px 10px", borderRadius: 999, background: group.bg, color: group.color, fontWeight: 700 }}>
-                      {participant.guestName}{participant.isRequired ? " · 필수" : ""}
+                    <span key={participant.participantId} className="t-body2" style={{ maxWidth: "100%", display: "inline-block", padding: "7px 10px", borderRadius: 999, background: group.bg, color: group.color, fontWeight: 700 }}>
+                      <ParticipantName name={participant.guestName} />{participant.isRequired ? " · 필수" : ""}
                     </span>
                   ))}
                 </div>

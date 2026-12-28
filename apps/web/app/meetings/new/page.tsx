@@ -1,5 +1,8 @@
 "use client";
 
+import { MemberResponse } from "@/components/meeting/MemberResponse";
+import { organizerParticipationEnabled, organizerResponse, participationFields } from "@/lib/organizerParticipation";
+
 import { useState, useEffect, useRef } from "react";
 import { draftOwner, draftKey, encodeDraft, parseDraft, type WizardData } from "@/lib/meetingDraft";
 import { useInviteSync } from "@/components/meeting/InviteRenewal";
@@ -162,6 +165,7 @@ function ymdLabel(ymd: string): { md: string; dow: string } {
 }
 
 const initialData: WizardData = {
+  joinAsParticipant: true,
   name: "", desc: "", kind: "", duration: 0, range: "evening",
   customStart: "09:00", customEnd: "22:00", useSpecificDates: false, selectedDates: [],
 };
@@ -177,6 +181,7 @@ export default function WizardPage() {
   const [copied, setCopied] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [meetingId, setMeetingId] = useState<number | null>(null);
+  const [organizer, setOrganizer] = useState<ReturnType<typeof organizerResponse>>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -286,12 +291,14 @@ export default function WizardPage() {
         availableEndTime: timeRange.e,
         durationHours: data.duration,
         responseDeadline: deadline,
+        ...participationFields(organizerParticipationEnabled, data.joinAsParticipant),
         // 특정 날짜 모드면 선택한 날짜만 슬롯 생성(범위는 그대로 30일 상한·마감 기준).
         ...(useDates ? { dates: data.selectedDates } : {}),
       });
       try { sessionStorage.removeItem(draftKey); } catch { /* 저장소 차단 */ }
       setInviteUrl(res.inviteUrl);
       setMeetingId(res.meetingId);
+      setOrganizer(organizerResponse(res));
       setStep(4);
     } catch (e) {
       setCreateError(getApiErrorMessage(e, "모임 생성 중 오류가 생겼어요."));
@@ -387,6 +394,20 @@ export default function WizardPage() {
                 ))}
               </div>
             </Section>
+            {organizerParticipationEnabled && (
+              <label className="card tight" style={{ display: "flex", gap: 12, alignItems: "center", cursor: "pointer" }}>
+                <input type="checkbox" checked={data.joinAsParticipant}
+                  onChange={event => set({ joinAsParticipant: event.target.checked })}
+                  aria-labelledby="organizer-join-label" aria-describedby="organizer-join-hint"
+                  style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--color-primary)" }} />
+                <span>
+                  <strong id="organizer-join-label" className="t-body">나도 참여해요</strong>
+                  <span id="organizer-join-hint" className="t-cap" style={{ display: "block", marginTop: 4 }}>
+                    {data.joinAsParticipant ? "내 닉네임으로 참여해요. 첫 응답을 제출하면 모임 기간과 시간대, 소요 시간을 바꿀 수 없어요." : "참여자 명단에 들어가지 않고 모임만 관리해요."}
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
           <div className="bottom-bar">
             <Button block primary disabled={data.name.trim().length < 2 || !data.kind} onClick={handleNext}>다음</Button>
@@ -565,6 +586,13 @@ export default function WizardPage() {
                 )}
               </div>
             </Section>
+            {organizerParticipationEnabled && (
+              <div className="t-body2" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span>{data.joinAsParticipant ? "나도 참여해요" : "모임만 관리해요"}</span>
+                <button type="button" className="chip" disabled={creating}
+                  aria-label="모임장 참여 여부 변경" onClick={() => setStep(1)}>변경</button>
+              </div>
+            )}
             {sameDay && <DeadlineTime value={dueTime} startTime={timeRange.s}
               onChange={(time) => { setDueTime(time); setCreateError(null); }}
               error={timeError} />}
@@ -621,6 +649,10 @@ export default function WizardPage() {
                 {inviteSharingNotice}
               </div>
             </Section>
+
+            {organizerParticipationEnabled && data.joinAsParticipant && meetingId && inviteUrl && (
+              <MemberResponse source="created" organizer={organizer} meetingId={meetingId} inviteUrl={inviteUrl} deadline={deadline} />
+            )}
 
             {/* Meeting summary */}
             <div style={{ background: "var(--color-surface)", border: "1px solid var(--color-line)", borderRadius: 16, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>

@@ -97,7 +97,7 @@ function Detail({ mid }: { mid: number }) {
             <Button outline onClick={() => { setError(null); setAttempt(n => n + 1); }}>다시 시도</Button>
           </div> : !answer ? <p role="status">불러오는 중…</p> : (
             <section className="card" style={{ display: "grid", gap: 12 }}>
-              <h2 className="t-h3">내 응답 · {answer.mine.guestName}</h2>
+              <h2 className="t-h3" style={{ overflowWrap: "anywhere" }}>내 응답 · {answer.mine.guestName}</h2>
               {!Object.keys(answer.mine.picks).length && <p className="t-body2">아직 제출한 응답이 없어요.</p>}
               {answer.days.map(day => (
                 <details key={day.dateKey} open={answer.days.length <= 3}>

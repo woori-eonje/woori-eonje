@@ -1,5 +1,8 @@
 "use client";
 
+import { MemberResponse } from "@/components/meeting/MemberResponse";
+import { organizerParticipationEnabled } from "@/lib/organizerParticipation";
+
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Logo } from "@/components/primitives";
@@ -243,7 +246,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
 
   // ── 로그인 상태 or 비회원 폼 단계 ──
   if (isLoggedIn || showGuestForm) {
-    return (
+    const form = (
       <div className="screen">
         <div style={{ padding: "14px 20px", background: "var(--color-surface)", borderBottom: "1px solid var(--color-line)", display: "flex", alignItems: "center" }}>
           <Logo size={24} />
@@ -401,6 +404,13 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
           </Button>
         </div>
       </div>
+    );
+    if (!organizerParticipationEnabled || !isLoggedIn || vm.participantCount === 0) return form;
+    return (
+      <MemberResponse source="invite" meetingId={vm.meetingId} deadline={vm.responseDeadline}
+        inviteUrl={`/invite/${token}`} summary={MeetingInfoCard}>
+        {form}
+      </MemberResponse>
     );
   }
 

@@ -16,6 +16,13 @@ Node.js 24와 pnpm 10을 사용한다. 아래 명령은 저장소 루트에서 �
 |---|---|
 | `NEXT_PUBLIC_API_URL` | API 기본 주소. 기본값은 `http://localhost:3001`이다. 요청 경로에 이미 `/api`가 포함된다. |
 | `NEXT_PUBLIC_KAKAO_JS_KEY` | 카카오톡 공유용 JavaScript 키. 선택 사항이다. |
+| `NEXT_PUBLIC_ORGANIZER_PARTICIPATION` | 모임장 참여 옵션. 기본값은 `false`다. |
+
+## 모임장 참여 (#93)
+
+`POST /api/meetings`에서 `joinAsParticipant`를 지원하고, 생성 시 등록된 회원이 곧바로 본인 응답을 조회할 수 있는 환경에서만 빌드 전에 `NEXT_PUBLIC_ORGANIZER_PARTICIPATION=true`로 설정한다. 비활성 상태에서는 새 필드를 전송하지 않는다.
+
+활성화하면 ‘나도 참여해요’가 기본으로 선택된다. 생성 완료 화면과 대시보드는 생성·상세 응답의 `myParticipation`으로 입력 버튼을 표시한다. 값이 `null`이면 버튼을 숨기고, `hasResponded`가 참이면 ‘내 응답 수정’을 보여준다. 로그인한 회원이 초대 링크로 돌아오면 `GET /api/meetings/{meetingId}/availability/me`로 기존 참여 정보를 확인한다. 조회만으로 참여자를 추가하지 않는다. 기존 회원의 참여 정보를 확인한 뒤 시간 선택으로 이동할 때 이 기기에 저장한다.
 
 ## 카카오톡 공유
 
