@@ -21,7 +21,7 @@
 
 | 영역 | 사용 기술 |
 |---|---|
-| 웹 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| 웹 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
 | API | NestJS 11, Prisma 7, PostgreSQL, JWT |
 | 공통 | pnpm workspace, OpenAPI 계약, 공유 타입 패키지 |
 | 테스트·CI | Jest, Supertest, Node.js 테스트 러너, GitHub Actions |
@@ -137,6 +137,7 @@ E2E_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/whenwe_e2e" pnpm
 - [API 계약(OpenAPI)](openapi/openapi.yaml)
 - [의사결정 기록(ADR)](docs/decisions)
 - [개발 가이드](docs/development.md)
+- [배포 가이드](docs/deploy.md)
 - [남은 일과 미룬 이유](docs/backend-roadmap-v2.md)
 
 ## 만든 사람
