@@ -1,6 +1,7 @@
 // 초대 진입 — 서버 컴포넌트에서 모임 공개 정보를 fetch(SSR)하고,
 // 닉네임 입력 등 인터랙션은 client 뷰(InviteJoinView)로 분리한다.
 import Link from "next/link";
+import { Mascot } from "@/components/SkyArt";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
 import { notFound } from "next/navigation";
@@ -14,12 +15,13 @@ import { InviteJoinView } from "./InviteJoinView";
 
 function InfoScreen({ title, body }: { title: string; body: string }) {
   return (
-    <div className="screen white">
-      <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--color-line)", display: "flex", alignItems: "center" }}>
+    <div className="screen sky-notice">
+      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center" }}>
         <Logo size={24} />
       </div>
       <div className="scroll center" style={{ padding: "40px 20px" }}>
         <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 8, maxWidth: 320 }}>
+          <Mascot pose="lost" />
           <h2 className="t-h2">{title}</h2>
           <p className="t-body2">{body}</p>
           <Link className="btn outline" href="/" style={{ marginTop: 16 }}>홈으로 가기</Link>
@@ -45,13 +47,14 @@ function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
       : null;
 
   return (
-    <div className="screen white">
-      <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--color-line)", display: "flex", alignItems: "center" }}>
+    <div className="screen sky-confirmed">
+      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center" }}>
         <Logo size={24} />
       </div>
       <div className="scroll" style={{ padding: "24px 20px", display: "flex", flexDirection: "column", gap: 16 }}>
+        <h1>{dto.status === "CLOSED" ? "종료된 모임이에요" : "모임 일정이 확정됐어요!"}</h1>
         <div style={{
-          background: "var(--color-primary-soft)",
+          background: "var(--color-surface)",
           border: "1px solid var(--color-primary)",
           borderRadius: 16, padding: "16px 18px",
           display: "flex", flexDirection: "column", gap: 6,
@@ -101,7 +104,7 @@ function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
             background: "var(--color-primary-soft)", borderRadius: 14,
             padding: "12px 16px", fontSize: 13, color: "var(--color-primary)", lineHeight: 1.6, fontWeight: 600,
           }}>
-            🗓 확정된 시간 표시 준비 중이에요.
+            확정된 시간 표시 준비 중이에요.
             <br />
             <span style={{ fontWeight: 400, color: "var(--color-text-2)" }}>
               모임장에게 확정 시간을 확인하거나, 잠시 후 다시 접속해 주세요.

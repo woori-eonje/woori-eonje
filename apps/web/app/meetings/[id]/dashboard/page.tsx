@@ -14,7 +14,7 @@ import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
-import { Logo, Button, StatusPill } from "@/components/primitives";
+import { Button, StatusPill } from "@/components/primitives";
 import { InviteRenewal, useInviteSync } from "@/components/meeting/InviteRenewal";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
 import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
@@ -41,12 +41,9 @@ function fmtDeadlineLeft(iso: string): string {
 
 /* ── 히트맵 셀 색 (가능 인원 수 기준) ── */
 function cellBg(ok: number) {
-  if (ok >= 5) return { bg: "#1A9562",                color: "#fff" };
-  if (ok === 4) return { bg: "rgba(26,149,98,0.45)",  color: "#fff" };
-  if (ok === 3) return { bg: "rgba(26,149,98,0.22)",  color: "var(--color-text)" };
-  if (ok === 2) return { bg: "rgba(183,211,255,0.55)",color: "var(--color-text)" };
-  if (ok === 1) return { bg: "rgba(214,231,255,0.55)",color: "var(--color-text-2)" };
-  return { bg: "transparent", color: "var(--color-text-2)" };
+  if (ok >= 3) return { bg: "var(--color-primary)", color: "#fff" };
+  const shade = ok === 2 ? "two" : ok === 1 ? "one" : "none";
+  return { bg: `var(--we-color-vote-${shade})`, color: "var(--color-text)" };
 }
 
 type Tab = "aggregate" | "recommendations";
@@ -104,14 +101,13 @@ function AppHeader() {
   return (
     <header className="dashboard-header" style={{
       height: 68,
-      background: "var(--color-surface)",
-      borderBottom: "1px solid var(--color-line)",
+      background: "var(--we-color-surface-sky)",
       display: "flex", alignItems: "center", gap: 20,
       padding: "0 32px",
       position: "sticky", top: 0, zIndex: 10,
     }}>
       <Link href="/meetings" style={{ display: "flex", alignItems: "center", textDecoration: "none" }}>
-        <Logo size={24} />
+        ‹　내 모임
       </Link>
 
       {/* 내비게이션 */}
@@ -222,76 +218,24 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
     : "–";
 
   return (
-    <div className="meeting-hero" style={{
-      background: "var(--color-surface)",
-      border: "1px solid var(--color-line)",
-      borderRadius: 24,
-      padding: "24px 28px",
-      display: "flex",
-      alignItems: "center",
-      gap: 24,
-      position: "relative",
-      overflow: "hidden",
-      marginBottom: 24,
-    }}>
-      {/* Baby Blue 그라데이션 accent */}
-      <div style={{
-        position: "absolute", top: 0, bottom: 0, right: 0,
-        width: 260,
-        background: "linear-gradient(110deg, transparent 0%, var(--color-baby-blue) 100%)",
-        opacity: 0.55,
-        borderTopRightRadius: 24,
-        borderBottomRightRadius: 24,
-        pointerEvents: "none",
-      }} aria-hidden="true" />
-
-      {/* 장식 SVG */}
-      <svg width="44" height="34" viewBox="0 0 64 48" style={{ position: "absolute", top: 22, right: 30, opacity: 0.95, zIndex: 1 }} aria-hidden="true">
-        <path d="M0 48 Q0 0 32 0 Q64 0 64 48 Z" fill="#1A9562"/>
-        <circle cx="24" cy="22" r="2" fill="#fff"/><circle cx="40" cy="22" r="2" fill="#fff"/>
-        <path d="M24 30 Q32 36 40 30" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round"/>
-      </svg>
-      <svg width="50" height="40" viewBox="0 0 76 62" style={{ position: "absolute", bottom: 12, right: 100, zIndex: 1 }} aria-hidden="true">
-        <g fill="#E6DBF7">
-          <circle cx="14" cy="36" r="14"/><circle cx="30" cy="20" r="14"/>
-          <circle cx="48" cy="18" r="16"/><circle cx="62" cy="36" r="14"/>
-          <circle cx="38" cy="46" r="16"/>
-        </g>
-      </svg>
-
+    <div className="meeting-hero">
       {/* 모임 정보 */}
       <div className="meeting-hero-content" style={{ flex: 1, minWidth: 0, position: "relative", zIndex: 1 }}>
         <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" as const, color: "var(--color-primary)" }}>
-          {meeting ? CATEGORY_LABEL[meeting.category] : <span className="skeleton" style={{ display: "inline-block", width: 60, height: 14, borderRadius: 4 }} />}
+          {meeting ? <>{CATEGORY_LABEL[meeting.category]}　{meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}</> : <span className="skeleton" style={{ display: "inline-block", width: 60, height: 14, borderRadius: 4 }} />}
         </div>
         <h1 className="meeting-hero-title" style={{ margin: "6px 0 0", fontSize: 26, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.25 }}>
           {meeting?.title ?? <span className="skeleton" style={{ display: "inline-block", width: 160, height: 26, borderRadius: 8 }} />}
         </h1>
-        <p className="meeting-hero-description" style={{ margin: "8px 0 0", fontSize: 14, color: "var(--color-text-2)", letterSpacing: "-0.01em", lineHeight: 1.5 }}>
-          {meeting?.description ?? ""}
-        </p>
-        <div className="meeting-hero-meta" style={{ display: "flex", gap: 18, marginTop: 12, flexWrap: "wrap" as const }}>
-          {[
-            { label: "조율 기간", value: dateRange },
-            { label: "예상 소요", value: meeting ? `${meeting.durationHours}시간` : "–" },
-            { label: "참여자",    value: meeting ? `${meeting.participantCount}명` : "–", color: "var(--color-primary)" },
-            { label: collecting ? "마감까지" : "응답 마감", value: meeting ? (collecting ? fmtDeadlineLeft(meeting.responseDeadline) : fmtDateLabel(meeting.responseDeadline)) : "–" },
-          ].map(({ label, value, color }) => (
-            <span className="meeting-hero-meta-item" key={label} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, fontSize: 13, color: "var(--color-text-2)", whiteSpace: "nowrap" as const }}>
-              {label} <b style={{ color: color ?? "var(--color-text)", fontWeight: 700 }}>{value}</b>
-            </span>
-          ))}
-        </div>
+        <p className="t-body2" style={{ marginTop: 6 }}>{dateRange}　·　{meeting?.durationHours}시간</p>
       </div>
 
       {/* 액션 버튼 */}
       <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "0 1 380px", minWidth: 0, position: "relative", zIndex: 1 }}>
-        {meeting && meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}
-        {meeting?.inviteUrl && (
-          <input className="input" aria-label={collecting ? "초대 링크" : "결과 조회 링크"} readOnly value={meeting.inviteUrl}
-            style={{ flex: "1 1 180px", minWidth: 0, height: 40, fontSize: 13 }}
-            onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
-        )}
+        {meeting && <div className="sky-progress">
+          <div className="row"><b>{meeting.respondedCount} / {meeting.participantCount}명 응답</b><span className="t-cap">{formatInTimeZone(meeting.responseDeadline, TZ, "M.d (EEE) a h:mm", { locale: ko })} 마감</span></div>
+          <progress value={meeting.respondedCount} max={Math.max(meeting.participantCount, 1)} aria-label="응답 현황" />
+        </div>}
         {meeting?.inviteUrl && (
         <button disabled={renewing} onClick={handleCopy} style={{
           height: 44, padding: "0 18px", borderRadius: 14,
@@ -312,6 +256,29 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
           )}
           <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />
         </>}
+        <details className="meeting-management">
+          <summary>모임 정보 · 링크 관리 · 수정 및 삭제</summary>
+          <div>
+        <p className="meeting-hero-description" style={{ margin: "8px 0 0", fontSize: 14, color: "var(--color-text-2)", letterSpacing: "-0.01em", lineHeight: 1.5 }}>
+          {meeting?.description ?? ""}
+        </p>
+        <div className="meeting-hero-meta" style={{ display: "flex", gap: 18, marginTop: 12, flexWrap: "wrap" as const }}>
+          {[
+            { label: "조율 기간", value: dateRange },
+            { label: "예상 소요", value: meeting ? `${meeting.durationHours}시간` : "–" },
+            { label: "참여자",    value: meeting ? `${meeting.participantCount}명` : "–", color: "var(--color-primary)" },
+            { label: collecting ? "마감까지" : "응답 마감", value: meeting ? (collecting ? fmtDeadlineLeft(meeting.responseDeadline) : fmtDateLabel(meeting.responseDeadline)) : "–" },
+          ].map(({ label, value, color }) => (
+            <span className="meeting-hero-meta-item" key={label} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, fontSize: 13, color: "var(--color-text-2)", whiteSpace: "nowrap" as const }}>
+              {label} <b style={{ color: color ?? "var(--color-text)", fontWeight: 700 }}>{value}</b>
+            </span>
+          ))}
+        </div>
+        {meeting?.inviteUrl && (
+          <input className="input" aria-label={collecting ? "초대 링크" : "결과 조회 링크"} readOnly value={meeting.inviteUrl}
+            style={{ flex: "1 1 180px", minWidth: 0, height: 40, fontSize: 13 }}
+            onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
+        )}
         <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={m => {
           setCopied(false);
           setCopyError(null);
@@ -319,6 +286,8 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
         }} />
         <MeetingActions meeting={meeting} onUpdated={onUpdated} />
         {meeting?.inviteUrl && <p className="t-cap" style={{ width: "100%", margin: 0 }}>{inviteSharingNotice}</p>}
+          </div>
+        </details>
         {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
     </div>
@@ -421,10 +390,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
     ? voteDetails?.slots.find((slot) => slot.slotId === pickedData.slotId)?.votes ?? []
     : [];
 
-  const respondedCount = meeting?.respondedCount ?? 0;
-  const participantCount = meeting?.participantCount ?? 0;
   const waiting = voteDetails?.participants.filter((person) => !person.hasResponded);
-  const pct = participantCount > 0 ? Math.round((respondedCount / participantCount) * 100) : 0;
 
   // 에러: 빈 상태로 위장하지 않고 명시 + 재시도.
   if (error) {
@@ -469,16 +435,16 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
           <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 12, color: "var(--color-text-2)", flexWrap: "wrap" as const }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span style={{ display: "inline-flex", borderRadius: 4, overflow: "hidden", border: "1px solid var(--color-line)" }}>
-                <span style={{ width: 18, height: 14, background: "rgba(214,231,255,0.55)", display: "block" }} />
-                <span style={{ width: 18, height: 14, background: "rgba(183,211,255,0.55)", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--we-color-vote-one)", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--we-color-vote-two)", display: "block" }} />
               </span>
               1–2명 가능
             </span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span style={{ display: "inline-flex", borderRadius: 4, overflow: "hidden", border: "1px solid var(--color-line)" }}>
-                <span style={{ width: 18, height: 14, background: "rgba(26,149,98,0.22)", display: "block" }} />
-                <span style={{ width: 18, height: 14, background: "rgba(26,149,98,0.45)", display: "block" }} />
-                <span style={{ width: 18, height: 14, background: "#1A9562", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--color-primary)", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--color-primary)", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--color-primary)", display: "block" }} />
               </span>
               3명 이상 가능
             </span>
@@ -490,7 +456,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
         </div>
 
         <div className="dashboard-table-scroll" style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 5, fontFamily: "inherit", minWidth: 480 }}>
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 5, fontFamily: "inherit", minWidth: 58 + days.length * 65 }}>
             <thead>
               <tr>
                 <th style={{ width: 52 }} />
@@ -584,15 +550,6 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
         </div>
 
         <div className="card tight" style={{ padding: 22, position: "relative", overflow: "hidden" }}>
-          <span style={{ position: "absolute", top: -20, right: -16, width: 70, height: 70, borderRadius: 999, background: "var(--color-baby-blue)", opacity: 0.55 }} aria-hidden="true" />
-          <div style={{ fontSize: 11, fontWeight: 800, color: "var(--color-text-muted)", textTransform: "uppercase" as const, letterSpacing: "0.06em", marginBottom: 8 }}>응답 현황</div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 8 }}>
-            <span style={{ fontSize: 28, fontWeight: 900, color: "var(--color-primary)", letterSpacing: "-0.03em" }}>{respondedCount}</span>
-            <span className="t-body2">/ {participantCount}명</span>
-          </div>
-          <div style={{ height: 8, background: "var(--color-bg-2)", borderRadius: 999, overflow: "hidden" }}>
-            <div style={{ width: `${pct}%`, height: "100%", background: "var(--color-primary)", borderRadius: 999 }} />
-          </div>
           {waiting && waiting.length > 0 && (
             <p className="t-body2" style={{ marginTop: 12, overflowWrap: "anywhere" }}>
               <strong>미응답 {waiting.length}명</strong> · {waiting.map((p, i) => (
@@ -1382,7 +1339,7 @@ function Dashboard({ mid, tab, setTab }: {
   }
 
   return (
-    <div style={{ minHeight: "100dvh", background: "var(--color-bg)" }}>
+    <div className="sky-dashboard">
       <AppHeader />
 
       <main className="dashboard-main" style={{ maxWidth: 1200, margin: "0 auto", padding: "28px 32px 96px" }}>
@@ -1399,7 +1356,8 @@ function Dashboard({ mid, tab, setTab }: {
           <span style={{ color: "var(--color-text)", fontWeight: 700 }}>{meeting?.title ?? "–"}</span>
         </div>
 
-        {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
+        {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <div className={`dashboard-layout ${tab}`}>
+          <div className="dashboard-overview">
           <MeetingHero
             meeting={meeting}
             onRenew={handleRenewal}
@@ -1416,6 +1374,7 @@ function Dashboard({ mid, tab, setTab }: {
             <button className="chip" onClick={() => setReviewAgain(false)}>확인</button>
           </p>}
           <PageTabs tab={tab} setTab={setTab} />
+          </div>
 
           {tab === "aggregate"
             ? <AggregateTab key={revision} slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
@@ -1435,7 +1394,7 @@ function Dashboard({ mid, tab, setTab }: {
                   onStale={() => { setReviewAgain(true); refresh(); }}
                 />
               )}
-        </> : meeting && (
+        </div> : meeting && (
           <div className="card">
             <h1 className="t-h2">{meeting.title}</h1>
             <p className="t-body2">아직 응답 수집을 시작하지 않았어요.</p>

@@ -3,6 +3,7 @@
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { Mascot } from "@/components/SkyArt";
 import { Logo } from "@/components/primitives";
 import type { InviteVM } from "@/lib/invite";
 
@@ -44,13 +45,14 @@ export function WaitingScreen({ vm }: { vm: InviteVM }) {
     };
   }, [router]);
   return (
-    <main className="screen white">
+    <main className="screen sky-notice">
       <div style={{ padding: "14px 20px" }}><Logo size={24} /></div>
       <div className="scroll col" style={{ padding: 20, gap: 20 }}>
         <div className="card tight" style={{ display: "grid", gap: 10 }}>
           <h1 className="t-h2">{vm.title}</h1>
           <InviteProgress invite={vm} />
         </div>
+        <Mascot pose="wait" />
         <h2 className="t-h3">응답 수집이 마감됐어요</h2>
         <p className="t-body2">모임장이 시간을 정하고 있어요. 일정이 확정되면 이 링크에서 확인할 수 있어요.</p>
         <button className="btn primary" disabled={pending} onClick={() => startTransition(() => router.refresh())}>

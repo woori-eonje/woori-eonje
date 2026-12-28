@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useMemo, useEffect, use, useCallback, useRef } from "react";
+import { Fragment, useState, useMemo, useEffect, use, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import styles from "./select.module.css";
+import { Logo } from "@/components/primitives";
 import { markSubmission } from "../submission";
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
@@ -418,41 +420,29 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   }
 
   return (
-    <div className="screen">
-      <TopBar
-        title={vm.title}
-        onBack={() => router.back()}
-        right={<span className="pill ok" style={{ marginRight: 12 }}>● 응답 수집 중</span>}
-      />
-
-      {/* Meeting summary strip */}
-      <div style={{
-        padding: "12px 20px",
-        background: "var(--color-surface)",
-        borderBottom: "1px solid var(--color-line)",
-        display: "flex", flexDirection: "column", gap: 6,
-      }}>
-        <div className="t-body2" style={{ color: "var(--color-text-2)" }}>
-          {vm.periodLabel} · 예상 <b style={{ color: "var(--color-text)" }}>{vm.durationLabel}</b> · 마감{" "}
-          <b style={{ color: "var(--color-text)" }}>{vm.deadlineLabel}</b>
-        </div>
-        <div className="t-body2" style={{ overflowWrap: "anywhere" }}>
-          <b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}
-        </div>
+    <main className={styles.page}>
+      <div className={styles.brand}><Logo /></div>
+      <div className={styles.layout}>
+      <section className={styles.intro}>
+        <TopBar title={vm.title} onBack={() => router.back()} />
+        <div className={styles.meta}>
+          <p>{vm.periodLabel} · {vm.durationLabel}</p>
+          <p><b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}　{vm.deadlineLabel} 마감</p>
         {otherSave && !latest && <p role="status" className="t-cap">다른 탭에서 응답을 저장했어요. 제출 전에 변경 내용을 확인할 수 있어요.</p>}
         {restored && <p role="status" className="t-cap">이 탭에 임시 저장된 선택을 불러왔어요.</p>}
       </div>
 
-      {days.length > 0 && <div inert={submitting || !!latest || slotsChanged} style={{ padding: "12px 16px" }}>
+      </section>
+      <section className={styles.picker}>
+        <div className={styles.heading}><h1>언제 만날 수 있어요?</h1><span className="pill ok">● 응답 수집 중</span></div>
+      {days.length > 0 && <div className={styles.week} inert={submitting || !!latest || slotsChanged}>
+        <h2><span>1</span>날짜 선택</h2>
         <WeeklyPattern days={days} startHour={vm.startHour} picks={picks} onApply={setPicks} />
       </div>}
 
       {/* Date tabs */}
       {days.length > 0 && (
-        <div style={{
-          display: "flex", alignItems: "center", gap: 4, padding: "8px 12px",
-          background: "var(--color-surface)", borderBottom: "1px solid var(--color-line)",
-        }}>
+        <div className={styles.dates}>
           {days.length > 3 && (
             <button type="button" className="chip" style={{ padding: 6 }} aria-label="이전 날짜 보기" onClick={() => scrollDates(-1)}>
               <ChevronLeft size={20} />
@@ -489,13 +479,15 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </button>
         </div>
       ) : (
-        <div className="scroll" inert={submitting} style={{ padding: "16px 20px 24px", display: "flex", flexDirection: "column", gap: 14 }}>
+        <div className={styles.controls} inert={submitting}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="t-cap">상태를 고른 뒤 시간을 눌러 주세요. 다시 누르면 선택이 해제돼요.</div>
+            <h2><span>2</span>응답 상태 선택</h2>
             <ModeToggle value={mode} onChange={setMode} />
           </div>
 
-          <details style={{ background: "var(--color-surface)", borderRadius: 16 }}>
+          <div className={styles.quick}>
+            <h2><span>3</span>가능한 시간을 눌러 주세요</h2>
+          <details>
             <summary className="t-body2" style={{ padding: "10px 14px", fontWeight: 800, cursor: "pointer" }}>빠른 설정</summary>
           <div style={{
             display: "flex", flexDirection: "column", gap: 12,
@@ -556,6 +548,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </div>
 
           </details>
+          </div>
+          <p className="t-cap">여러 칸을 선택할 수 있어요. 다시 누르면 해제돼요.</p>
 
           <div
             className="slot-grid"
@@ -565,9 +559,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             onPointerCancel={onDragEnd}
             onLostPointerCapture={onDragEnd}
             onDragStart={(event) => event.preventDefault()}
-            style={{ gridTemplateColumns: "1fr", touchAction: "pan-y" }}
+            style={{ touchAction: "pan-y" }}
           >
-            {activeDay?.slots.map((slot) => (
+            {activeDay?.slots.map((slot, index, slots) => (
+              <Fragment key={slot.slotId}>
+                {(index === 0 || (slots[index - 1].hour < 12 && slot.hour >= 12)) && (
+                  <div className={styles.period}>{slot.hour < 12 ? "오전" : "오후"}</div>
+                )}
               <TimeSlot
                 key={slot.slotId}
                 windowKey={String(slot.slotId)}
@@ -575,11 +573,12 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
                 state={picks[slot.slotId] ?? null}
                 onTap={() => onTapSlot(slot)}
               />
+              </Fragment>
             ))}
           </div>
         </div>
       )}
-
+      </section>
       {/* Sticky bottom CTA */}
       <div className="bottom-bar" style={latest ? { maxHeight: "50dvh", overflowY: "auto" } : undefined}>
         {slotsChanged && (
@@ -614,13 +613,15 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </p>
         )}
         <div className="summary">
-          <span>{days.length}일 중 {summary.answeredDays}일 · <b>총 {summary.total}시간</b></span>
-          <span>가능 {summary.ok} · 애매 {summary.m} · 불가 {summary.x}</span>
+          <span>{summary.total} / {summary.total + summary.unanswered}칸 응답</span>
+          <span>○ 가능 {summary.ok}　△ 애매 {summary.m}　× 불가 {summary.x}</span>
         </div>
+        <progress aria-label="응답 진행률" max={Math.max(1, summary.total + summary.unanswered)} value={summary.total} />
         <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest || slotsChanged}>
           {submitting ? "제출 중…" : editing ? "수정 완료" : "제출하기"}
         </Button>
       </div>
     </div>
+    </main>
   );
 }

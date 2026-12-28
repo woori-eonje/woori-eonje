@@ -1,5 +1,7 @@
 "use client";
 
+import { Mascot } from "@/components/SkyArt";
+
 import { onResume } from "@/lib/resume";
 import { useRef, use, useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -115,7 +117,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   }
 
   return (
-    <div className="screen">
+    <div className="screen sky-result">
       <TopBar title={vm.title} />
 
       <div className="scroll" style={{
@@ -123,25 +125,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
         display: "flex", flexDirection: "column", gap: 18,
         alignItems: "center", textAlign: "center", flex: 1,
       }}>
-        {/* Illustration */}
-        <div style={{ marginTop: 20, position: "relative", width: 220, height: 160, flexShrink: 0 }}>
-          {/* Forest half-dome with smile */}
-          <svg width="120" height="86" viewBox="0 0 64 48" style={{ position: "absolute", top: 30, left: 50 }} aria-hidden="true">
-            <path d="M0 48 Q0 0 32 0 Q64 0 64 48 Z" fill="#1A9562" />
-            <circle cx="24" cy="22" r="2.2" fill="#fff" />
-            <circle cx="40" cy="22" r="2.2" fill="#fff" />
-            <path d="M22 30 Q32 38 42 30" stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-          </svg>
-          {/* Poppy spark */}
-          <svg width="32" height="32" viewBox="0 0 36 36" style={{ position: "absolute", top: 0, right: 12 }} aria-hidden="true">
-            <path d="M18 0 L20 14 L34 16 L20 18 L18 36 L16 18 L2 16 L16 14 Z" fill="#FF6B6B" />
-          </svg>
-          {/* Baby Blue arch */}
-          <svg width="48" height="26" viewBox="0 0 80 44" style={{ position: "absolute", top: 16, left: 0 }} aria-hidden="true">
-            <path d="M0 44 Q0 0 40 0 Q80 0 80 44 L62 44 Q62 18 40 18 Q18 18 18 44 Z" fill="#D6E7FF" />
-          </svg>
-        </div>
-
+        <Mascot pose="wave" />
         <h2 className="t-h1" style={{ marginTop: 4 }}>응답을 보냈어요</h2>
         <p className="t-body" style={{ color: "var(--color-text-2)", maxWidth: 280 }}>
           마감 전까지 응답을 수정할 수 있어요. 확정된 일정도 이 초대 링크에서 확인해 주세요.
@@ -150,20 +134,16 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
           )}
         </p>
 
-        {/* Summary card */}
-        <div style={{
-          marginTop: 8, width: "100%",
-          background: "var(--color-surface)", border: "1px solid var(--color-line)",
-          borderRadius: 16, padding: 14,
-          display: "flex", flexDirection: "column", gap: 6,
-        }}>
-          <div className="t-cap" style={{ overflowWrap: "anywhere" }}>{respondent.guestName}님의 응답 요약</div>
-          <div className="t-body" style={{ fontWeight: 700 }}>
-            가능 {summary.ok}개 · 애매 {summary.m}개 · 불가 {summary.x}개
-          </div>
-          <div className="t-body2">미응답 {totalSlots - answered}개</div>
-          <div className="t-cap">응답 마감 {vm.deadlineLabel}</div>
-        </div>
+        <section className="reply-summary">
+          <h3>{respondent.guestName}님의 응답 요약</h3>
+          <dl>
+            <div><dt>○ 가능</dt><dd>{summary.ok}개</dd></div>
+            <div><dt>△ 애매</dt><dd>{summary.m}개</dd></div>
+            <div><dt>✕ 불가</dt><dd>{summary.x}개</dd></div>
+            <div><dt>미응답</dt><dd>{totalSlots - answered}개</dd></div>
+          </dl>
+          <p>응답 마감　<b>{vm.deadlineLabel}</b></p>
+        </section>
         {respondent.editToken !== null && (
           <div>
             <ForgetGuestButton meetingId={vm.meetingId} participant={respondent}

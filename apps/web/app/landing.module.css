@@ -1,0 +1,247 @@
+.home {
+  --sky: var(--we-color-surface-sky);
+  --sheet: var(--we-color-surface-panel);
+  --gutter: clamp(14px, 5.65vw, 22px);
+  --art-width: min(100vw, 520px);
+  position: relative;
+  background: var(--sheet);
+  min-height: 100dvh;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: -.035em;
+  color: var(--we-color-text-title);
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  height: calc(222px + var(--art-width) * .63333);
+  background: var(--sky);
+}
+
+.scene {
+  position: absolute;
+  inset: 0 0 -40px;
+  overflow: hidden;
+  z-index: -1;
+  background: var(--sky);
+}
+
+.flight, .field {
+  position: absolute;
+  height: auto;
+  max-width: none;
+}
+
+.flight {
+  width: var(--art-width);
+  left: 50%;
+  transform: translateX(-50%);
+  top: 222px;
+  mask: linear-gradient(transparent, black 14%);
+}
+
+.field { display: none; }
+.header {
+  margin-inline: auto;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 70px;
+  padding-inline: 23px;
+}
+
+.logo { width: 120px; }
+.login {
+  display: grid;
+  place-items: center;
+  background: white;
+  color: #31433b;
+  width: 65px;
+  height: 34px;
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.copy { margin-top: 27.75px; }
+.copy h1 {
+  width: min(100%, 390px);
+  margin-inline: auto;
+  font-size: 0;
+}
+
+.copy h1 span {
+  display: block;
+  aspect-ratio: 390 / 54;
+  background: center / contain no-repeat url("/sky/headline-1.svg");
+}
+.copy h1 span + span {
+  margin-top: -1.54%;
+  background-image: url("/sky/headline-2.svg");
+}
+.copy p {
+  margin-top: 6px;
+  color: #314e57;
+  font-size: clamp(14px, 4vw, 15.5px);
+  line-height: 24px;
+  letter-spacing: -.032em;
+}
+
+.guide {
+  position: relative;
+  padding: 35px var(--gutter) 31px;
+  background: var(--sheet);
+  border-radius: 29px 29px 0 0;
+}
+.guide h2 {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.5;
+  letter-spacing: -.045em;
+  color: #222d29;
+}
+.guide ol {
+  max-width: 348px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 23px auto 0;
+  color: #394a44;
+  font-size: clamp(12px, 3.6vw, 14px);
+  line-height: 21px;
+}
+.guide li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.guide picture { display: grid; place-items: center; width: 42px; height: 42px; }
+.guide picture img { width: 100%; height: auto; }
+.guide li:first-child img { width: 86.36%; transform: rotate(-10deg); }
+.guide li:last-child img { width: 79.55%; transform: rotate(7deg); }
+.guide li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  transform: translate(50%, -50%);
+  top: 21px;
+  width: 46px;
+  height: 4px;
+  background: center / contain no-repeat url("/sky/dots.svg");
+}
+
+.actions, .note {
+  max-width: 440px;
+  margin-inline: auto;
+  width: calc(100% - 2 * var(--gutter));
+}
+.create, .list, .note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.create, .list { height: 58px; border-radius: 99px; }
+.create {
+  color: white;
+  background: var(--we-color-action-primary);
+  font-size: 18px;
+  font-weight: 800;
+}
+.list { color: #40564c; font-size: 15px; gap: 6px; }
+.note {
+  border-top: 1px solid #e6eee9;
+  padding: 20px 0 max(25px, env(safe-area-inset-bottom));
+  font-weight: 600;
+  font-size: clamp(12px, 3.6vw, 14px);
+  letter-spacing: -.046em;
+  line-height: 21px;
+  color: #57655e;
+}
+.note strong { color: #007640; font-weight: 700; }
+@media (hover: hover) {
+  .create:hover { background: var(--we-color-action-strong); }
+  .login:hover, .list:hover { color: var(--we-color-action-strong); text-decoration: underline; }
+}
+
+@media (min-width: 521px) and (max-width: 819px) {
+  .flight { width: 100%; top: auto; bottom: 23px; max-height: 355px; object-fit: cover; object-position: center 68%; }
+}
+
+@media (min-width: 820px) {
+  .home {
+    --scale: clamp(8.2px, 1vw, 15px);
+    --left: calc(50% - var(--scale) * 40.625);
+    text-align: left;
+  }
+  .hero { height: calc(46.5625 * var(--scale)); }
+  .header {
+    max-width: calc(83.125 * var(--scale));
+    height: calc(8.25 * var(--scale));
+    padding: 0;
+  }
+  .logo { width: min(13vw, 166px); }
+  .login { width: 90px; height: 44px; background: #e8f9fe; font-size: 15px; }
+  .flight {
+    left: calc(50% - var(--scale) * 10.3125);
+    top: calc(2.5 * var(--scale));
+    transform: none;
+    width: calc(62.5 * var(--scale));
+    mask: url("/sky/mask-flight.svg") center / 100% 100% no-repeat;
+  }
+  .field {
+    display: block;
+    width: 100%;
+    height: calc(66.667 * var(--scale));
+    top: calc(-15.417 * var(--scale));
+    mask: url("/sky/mask-field.svg") center / 100% 100% no-repeat;
+  }
+  .copy { margin: calc(3 * var(--scale)) 0 0 var(--left); }
+  .copy h1 { margin: 0; width: calc(var(--scale) * 30.469); }
+  .copy h1 span { aspect-ratio: 390 / 84; background-image: url("/sky/desktop-headline-1.svg"); }
+  .copy h1 span + span { margin-top: -2.92%; background-image: url("/sky/desktop-headline-2.svg"); }
+  .copy p {
+    margin-top: calc(.5 * var(--scale));
+    font-size: clamp(15px, 1.563vw, 22px);
+    line-height: 1.5;
+    font-weight: 600;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    width: auto;
+    left: var(--left);
+    top: calc(28.83 * var(--scale));
+    gap: clamp(13px, 2.1875vw, 28px);
+  }
+  .create {
+    width: clamp(156px, 16.41vw, 210px);
+    height: clamp(48px, 4.69vw, 60px);
+    font-size: clamp(16px, 1.49vw, 19px);
+  }
+  .list {
+    font-size: clamp(14px, 1.33vw, 17px);
+    color: #314e46;
+    min-width: min(11.1vw, 142px);
+    height: 52px;
+  }
+  .guide { padding: 37px 0 31px; border-radius: 38px 38px 0 0; text-align: center; }
+  .guide h2 { font-size: 28px; line-height: 36px; color: inherit; }
+  .guide ol { max-width: 762px; margin-top: 30px; font-size: 17px; line-height: 26px; }
+  .guide li { gap: 11px; }
+  .guide picture { width: 54px; height: 54px; }
+  .guide li:not(:last-child)::after {
+    top: 27px;
+    width: 126px;
+    background-image: url("/sky/desktop-dots.svg");
+  }
+  .note { max-width: 888px; padding: 21px 0 32px; font-size: 15.5px; line-height: 24px; }
+}
+
+@media (forced-colors: active) {
+  .copy h1 { font-size: 26px; }
+  .copy h1 span { background: none; aspect-ratio: auto; }
+}

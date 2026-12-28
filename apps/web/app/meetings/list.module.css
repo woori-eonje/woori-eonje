@@ -1,0 +1,67 @@
+.list {
+  max-width: 520px;
+  margin: auto;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  letter-spacing: -.035em;
+}
+.list header {
+  padding: 14px 23px 36px;
+  background: var(--we-color-surface-sky);
+  position: relative;
+}
+.list header::after {
+  content: "";
+  position: absolute;
+  top: 43px;
+  right: 0;
+  height: 83px;
+  width: 164px;
+  background: url("/sky/sky.png") center top / 100% auto no-repeat;
+  mask: linear-gradient(transparent, black 24%, black 85%, transparent);
+  pointer-events: none;
+}
+.list h1 { margin-top: 13px; font-size: 30px; font-weight: 800; line-height: 1.4; }
+.filters {
+  border-radius: 28px 28px 0 0;
+  padding: 20px 20px 0;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: white;
+  margin-top: -17px;
+  border-bottom: 1px solid var(--color-line);
+}
+.roles { display: flex; border-radius: 30px; background: #eef4f1; padding: 4px; margin-bottom: 10px; }
+.roles button { flex: 1; height: 38px; border-radius: 25px; font-size: 15px; font-weight: 700; color: var(--color-text-2); cursor: pointer; }
+.roles button[aria-pressed=true] { color: var(--color-primary); background: white; }
+.filters :global(.tab-bar) { border: none; }
+.filters :global(.tab-bar) button { min-width: 0; padding-inline: 0; font-size: clamp(13px, 3.85vw, 15px); border-width: 3px; }
+.items { padding: 16px 18px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.empty { grid-column: 1/-1; text-align: center; padding: 48px 0; }
+.empty h2 { font-size: 21px; font-weight: 800; margin: 10px 0 4px; }
+.empty p { font-size: 15px; font-weight: 600; color: var(--color-text-2); max-width: 235px; text-wrap: balance; margin: auto; }
+.action { position: sticky; bottom: 0; margin-top: auto; padding: 12px 22px max(26px, env(safe-area-inset-bottom)); background: var(--color-bg); }
+.action a { width: 100%; min-height: 58px; font-size: 18px; }
+@media (min-width: 820px) {
+  .list {
+    max-width: 980px;
+    width: calc(100% - 64px);
+    min-height: 0;
+    position: relative;
+    padding-top: 136px;
+  }
+  .list header { position: absolute; top: 58px; left: 6px; padding: 0; background: none; }
+  .list h1 { margin: 0; }
+  .list header::after { display: none; }
+  .filters { margin: 0; position: relative; padding: 20px 38px 0; border-radius: 24px 24px 0 0; border: none; }
+  .roles { position: absolute; top: -82px; right: 4px; width: 394px; }
+  .roles button { height: 44px; }
+  .filters :global(.tab-bar) { border-bottom: 1px solid var(--color-line); }
+  .filters :global(.tab-bar) button { flex: none; width: 102px; font-size: 16px; }
+  .items { background: white; padding: 48px 38px; gap: 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .items > [role=alert] { grid-column: 1/-1; }
+  .action { margin: 0; position: static; background: white; border-radius: 0 0 24px 24px; padding: 14px 0 76px; text-align: center; }
+  .action a { width: 284px; min-height: 48px; font-size: 16px; }
+}

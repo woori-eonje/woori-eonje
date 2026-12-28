@@ -70,7 +70,7 @@ function Detail({ mid }: { mid: number }) {
     : info?.status === "READY_TO_CONFIRM" || expired ? "confirm" : "active";
   const back = () => router.push(`/meetings?role=participant&tab=${tab}`);
   return (
-    <main className="screen">
+    <main className="screen sky-detail">
       <TopBar title="참여한 모임" onBack={back} />
       <div className="scroll" style={{ padding: 18 }}>
         <div style={{ maxWidth: 600, margin: "auto", display: "grid", gap: 16, overflowWrap: "anywhere" }}>

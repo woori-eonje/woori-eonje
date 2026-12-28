@@ -8,7 +8,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default:     "bg-primary text-primary-foreground hover:bg-primary/90",
+        default:     "bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-[var(--we-color-action-disabled)] disabled:text-[#477b62] disabled:opacity-100",
         secondary:   "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         outline:     "border border-primary bg-background text-primary hover:bg-secondary",
         ghost:       "bg-transparent text-foreground hover:bg-muted",
@@ -17,8 +17,8 @@ const buttonVariants = cva(
       },
       size: {
         sm:      "h-9  rounded-md   px-3   text-sm  [&_svg]:size-3.5",
-        default: "h-12 rounded-[var(--radius)] px-5 text-[15px] [&_svg]:size-4",
-        lg:      "h-14 rounded-[var(--radius)] px-7 text-base  [&_svg]:size-5",
+        default: "h-[52px] rounded-full px-5 text-base [&_svg]:size-4",
+        lg:      "h-14 rounded-full px-7 text-lg  [&_svg]:size-5",
         icon:    "h-10 w-10 rounded-[var(--radius)] [&_svg]:size-4",
       },
     },

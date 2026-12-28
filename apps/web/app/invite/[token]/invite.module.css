@@ -1,0 +1,144 @@
+.page {
+  min-height: 100dvh;
+  background: linear-gradient(var(--we-color-surface-sky) 116px, var(--color-bg) 520px);
+  letter-spacing: -.035em;
+}
+.brand { max-width: 520px; padding: 16px 23px; margin: auto; }
+.grid, .formGrid { max-width: 520px; margin: auto; }
+.invitation {
+  position: relative;
+  padding: 8px 20px 0;
+}
+.invitation::before {
+  content: ""; position: absolute; right: 0; top: -52px;
+  width: 44%; height: 87px;
+  background: url("/sky/sky.png") top right / 174px auto no-repeat;
+  mask: linear-gradient(transparent, black 28%, black 87%, transparent);
+}
+.invitation h1 { font-size: 27px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; max-width: 55%; }
+.invitation h1 b { color: var(--we-color-action-strong); }
+.envelope {
+  position: relative;
+  margin-top: 10px;
+  padding: 14px 13px 0;
+  background: url("/sky/letter-front.svg") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 5px 5px #1047290a);
+}
+.letter, .summary {
+  border-radius: 14px;
+  background: var(--we-color-surface-letter);
+  border: 1px solid #efdfbc;
+  color: var(--color-text);
+}
+.letter { padding: 14px 20px 54px; outline: 1px solid #efe2c6; outline-offset: -7px; }
+.letter > span, .summary > span { float: right; transform: rotate(8deg); margin: 3px 0 0 8px; }
+.letter small { font-size: 12px; font-weight: 800; color: var(--we-color-text-brand); letter-spacing: .12em; }
+.letter h2, .summary h2 { font-size: 22px; line-height: 1.4; font-weight: 800; overflow-wrap: anywhere; }
+.letter p, .summary p { font-size: 13px; font-weight: 600; color: var(--color-text-2); margin-top: 6px; overflow-wrap: anywhere; }
+.letter dl, .summary > div {
+  clear: both;
+  border-top: 1px dashed #e2d5b5;
+  padding-top: 15px;
+  margin-top: 16px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text-2);
+}
+.letter dl { display: grid; grid-template-columns: auto 1fr; gap: 5px; }
+.letter dd { text-align: right; color: var(--color-text); }
+.letter dd:last-child, .summary strong { color: var(--we-color-text-brand); }
+.seal {
+  position: relative;
+  background: url("/sky/letter-back.svg") center / 100% 100% no-repeat;
+  height: 94px;
+  margin: -41px -13px 0;
+  padding-top: 62px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  color: #265d4a;
+}
+.choices { display: grid; gap: 12px; padding: 26px 21px; align-content: center; }
+.choices h2 { font-size: 20px; font-weight: 800; }
+.login, .enter {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  font-size: 16px;
+  font-weight: 800;
+  min-height: 82px;
+  cursor: pointer;
+}
+.login svg, .enter svg { margin-left: auto; flex: none; }
+.login { color: white; background: var(--color-primary); }
+.enter { background: white; border: 1px solid var(--color-line-strong); }
+.login::before, .enter::before {
+  content: "";
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--color-primary-soft) url("/sky/mail.svg") center / 21px no-repeat;
+}
+.login::before { background: #ffffff24 url("/sky/user.svg") center no-repeat; filter: brightness(2); }
+.choices small { display: block; font-size: 13px; margin-top: 2px; font-weight: 600; }
+.choices > p { margin-top: 4px; }
+.formGrid > aside, .page:has(.formGrid) .brand { display: none; }
+.guest { min-height: 100dvh; display: flex; flex-direction: column; background: var(--we-color-surface-sky); }
+.guest header {
+  min-height: 82px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 156px 14px 12px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  background: linear-gradient(transparent 70px, var(--we-color-surface-sky) 78px), url("/sky/sky.png") right top / 148px auto no-repeat;
+}
+.back { width: 28px; height: 44px; flex: none; cursor: pointer; }
+.fields {
+  padding: 22px;
+  background: white;
+  border-radius: 28px 28px 0 0;
+  flex: 1;
+}
+.summary { padding: 14px; border-radius: 17px; }
+.summary h2 { font-size: 19px; }
+.summary > div { display: flex; justify-content: space-between; flex-wrap: wrap; padding-top: 9px; font-size: 13px; margin-top: 12px; }
+.fields > h2 { font-weight: 800; font-size: 22px; margin: 20px 0 12px; }
+.fields input { height: 51px; padding-left: 48px; background: white url("/sky/lock.svg") 14px center no-repeat; }
+.fields input[name=nickname], .fields input[id="participant-name"] { background-image: url("/sky/user.svg"); }
+.fields output { float: right; color: var(--color-text-2); }
+.action { display: grid; gap: 8px; padding: 16px 22px max(28px, env(safe-area-inset-bottom)); background: white; }
+@media (max-width: 384px) {
+  .invitation { padding-inline: 12px; }
+  .letter dl { font-size: 13px; }
+  .choices { padding-inline: 16px; }
+}
+@media (min-width: 820px) {
+  .page { padding-bottom: 48px; background: linear-gradient(var(--we-color-surface-sky), var(--color-bg) 290px); }
+  .page .brand, .page:has(.formGrid) .brand { display: block; max-width: 1100px; padding: 18px 0; width: 88%; }
+  .grid, .formGrid { display: grid; grid-template-columns: 47fr 50fr; gap: 24px; max-width: 990px; width: 92%; margin-top: 50px; }
+  .invitation, .choices, .guest { border-radius: 30px; overflow: hidden; min-height: 648px; }
+  .choices, .guest { background: white; box-shadow: 0 6px 26px #1938330d; }
+  .invitation {
+    background: var(--we-color-surface-sky) url("/sky/sky.png") right top 5px / 210px auto no-repeat;
+    padding: 40px 7%;
+    height: 100%;
+  }
+  .invitation::before { display: none; }
+  .invitation h1 { font-size: 31px; }
+  .envelope { margin-top: 42px; }
+  .letter { padding: 20px 23px 55px; }
+  .letter dl { gap: 8px; font-size: 16px; }
+  .choices { padding: 10%; }
+  .formGrid > aside { display: block; }
+  .fields .summary { display: none; }
+  .guest header { background: none; padding: 22px 32px 0; font-size: 22px; }
+  .fields { padding: 0 9% 16px; }
+  .action { padding: 8px 9% 32px; }
+}

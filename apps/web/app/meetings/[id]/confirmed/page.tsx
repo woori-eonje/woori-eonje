@@ -139,7 +139,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
     : null;
 
   return (
-    <div className="screen">
+    <div className="screen sky-confirmed">
       <TopBar
         title="확정된 일정"
         onBack={() => router.back()}
@@ -150,18 +150,12 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
 
         {actionError && <p role="alert" className="t-cap" style={{ color: "var(--color-error)" }}>{actionError}</p>}
 
-        {/* Hero card */}
+        <h1>{meeting.status === "CLOSED" ? "종료된 모임이에요" : "모임 일정이 확정됐어요!"}</h1>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12, position: "relative", overflow: "hidden" }}>
-          {/* Forest half-dome decoration */}
-          <svg width="56" height="40" viewBox="0 0 64 48" style={{ position: "absolute", top: -8, right: -10, opacity: 0.9 }} aria-hidden="true">
-            <path d="M0 48 Q0 0 32 0 Q64 0 64 48 Z" fill="#1A9562" />
-            <circle cx="24" cy="22" r="2" fill="#fff" />
-            <circle cx="40" cy="22" r="2" fill="#fff" />
-            <path d="M24 30 Q32 36 40 30" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
-          </svg>
+
 
           <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{meeting?.title ?? "모임"} · 확정</div>
-          <h2 style={{ margin: 0, fontSize: 28, fontWeight: 900, lineHeight: 1.2, letterSpacing: "-0.04em" }}>
+          <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, lineHeight: 1.2, letterSpacing: "-0.04em" }}>
             {confirmedDateLine ?? <span className="skeleton" style={{ display: "inline-block", width: 80, height: 28, borderRadius: 8 }} />}<br />
             {confirmedTimeLine ?? <span className="skeleton" style={{ display: "inline-block", width: 140, height: 28, borderRadius: 8 }} />}
           </h2>

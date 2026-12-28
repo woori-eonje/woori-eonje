@@ -19,8 +19,7 @@ const COUNT_ITEMS = [
 ] as const;
 
 export function DateTab({ active, label, weekday, counts, onClick }: DateTabProps) {
-  const countLabel = COUNT_ITEMS
-    .filter(({ key }) => counts[key] > 0)
+  const countLabel = COUNT_ITEMS.filter(({ key }) => counts[key] > 0)
     .map(({ key, label: stateLabel }) => `${stateLabel} ${counts[key]}개`)
     .join(", ");
 
@@ -29,51 +28,18 @@ export function DateTab({ active, label, weekday, counts, onClick }: DateTabProp
       onClick={onClick}
       aria-pressed={active}
       aria-label={`${weekday} ${label}${countLabel ? `, ${countLabel}` : ", 선택 없음"}`}
-      style={{
-        flex: "none", width: 74,
-        padding: "7px 2px",
-        border: active ? "1px solid var(--color-primary)" : "1px solid transparent",
-        background: active ? "var(--color-primary-soft)" : "transparent",
-        color: active ? "var(--color-primary)" : "var(--color-text)",
-        borderRadius: 14,
-        fontFamily: "inherit",
-        letterSpacing: "-0.015em",
-        cursor: "pointer",
-        textAlign: "center",
-        transition: "background 160ms, border-color 160ms",
-      }}
+      className="date-option"
     >
-      <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.7 }}>{weekday}</div>
-      <div style={{ fontSize: 17, fontWeight: 800, marginTop: 2 }}>{label}</div>
-      <div
-        aria-hidden="true"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 5,
-          minHeight: 15,
-          marginTop: 4,
-        }}
-      >
-        {COUNT_ITEMS.filter(({ key }) => counts[key] > 0).map(({ key, color }) => (
-          <span
-            key={key}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 2,
-              color,
-              fontSize: 9,
-              fontWeight: 800,
-              lineHeight: 1,
-            }}
-          >
-            <span style={{ fontSize: 7 }}>●</span>
-            {counts[key]}
-          </span>
-        ))}
-      </div>
+      {label.replace(".", "월 ")}일 ({weekday})
+      {countLabel && (
+        <span aria-hidden="true">
+          {COUNT_ITEMS.filter(({ key }) => counts[key] > 0).map(({ key, color }) => (
+            <small key={key} style={{ color }}>
+              ● {counts[key]}
+            </small>
+          ))}
+        </span>
+      )}
     </button>
   );
 }
