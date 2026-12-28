@@ -88,13 +88,13 @@
 }
 .letter > span { float: right; margin-left: 8px; }
 .letter small { font-size: 11px; letter-spacing: .16em; font-weight: 800; color: var(--color-primary); }
-.letter h3 { font-size: 21px; font-weight: 800; overflow-wrap: anywhere; }
+.letter h3 { font-size: 21px; line-height: 1.45; font-weight: 800; overflow-wrap: anywhere; }
 .letter dl { display: grid; grid-template-columns: auto 1fr; gap: 4px; font-weight: 700; font-size: 14px; border-top: 1px dashed #e0ceab; margin-top: 10px; padding-top: 10px; }
 .letter dt { color: var(--color-text-2); }
 .letter dd { text-align: right; }
 .share {
-  padding: 65px 16px 14px;
-  margin: -24px -16px 0;
+  padding: 57px 16px 14px;
+  margin: -34px -16px 0;
   position: relative;
   background: url("/sky/share-front.svg") center / 100% 100% no-repeat;
   display: grid;
@@ -104,7 +104,10 @@
 .share input { text-overflow: ellipsis; }
 .deadline { display: grid; align-content: start; gap: 8px; }
 .deadline > div:last-child { background: var(--color-bg); padding: 14px 16px; font-size: 13px; border-radius: 14px; }
-.created { display: grid; align-content: start; margin: 18px 0; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.draft { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 6px; }
+.draft p { font-size: 13px; }
+.draft button { padding: 4px 10px; font-size: 13px; min-height: 36px; }
+.created { display: grid; align-content: start; margin: 10px 0; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .created header { text-align: center; }
 .created h2 { font-weight: 800; font-size: 24px; }
 .created header p, .notice { color: var(--color-text-2); font-size: 14px; }
@@ -126,6 +129,7 @@
   .info, .duration { grid-template-columns: 1fr 1fr; gap: 22px 9%; margin: 36px 0; }
   .info h2 { grid-column: 1/-1; margin-bottom: 14px; }
   .kinds { grid-column: 2; grid-row: 2/4; }
+  .draft { justify-content: flex-end; }
   .duration > div:nth-child(2) { grid-column: 2; grid-row: 1/4; }
   .fields input { height: 54px; }
   .body { width: min(100%, 580px); margin: 30px auto; }
@@ -134,7 +138,7 @@
 }
 
 @media (min-width: 820px) {
-  .body:has(.deadline) { width: 100%; grid-template-columns: 1fr 1fr; column-gap: 9%; margin-block: 36px; min-height: 360px; }
+  .body:has(.deadline) { width: 100%; grid-template-columns: 1fr 1fr; column-gap: 9%; margin-block: 32px; min-height: 340px; }
   .body:has(.deadline) > h2 { grid-column: 1/-1; margin-bottom: 18px; }
   .body:has(.deadline) > div { grid-column: 1; }
   .body > div.deadline { grid-column: 2; grid-row: 2/5; }
@@ -144,3 +148,14 @@
   .created header, .created > div:not(.envelope) { grid-column: 2; }
   .created header { padding-top: 22px; }
 }
+
+@media (max-width: 819px) {
+  .draft + .duration { margin-block: 8px; gap: 10px; }
+  .created header h2 { line-height: 1.4; }
+  .created .shareLink button { min-height: 38px; border: 0; padding-inline: 5px !important; }
+  .destinations button { min-height: 44px; }
+}
+
+.joinNext { display: grid; gap: 6px; }
+.joinNext p { display: flex; align-items: flex-start; gap: 5px; line-height: 1.4; }
+.joinNext svg { flex-shrink: 0; margin-top: 1px; }

@@ -60,6 +60,7 @@
   .roles button { height: 44px; }
   .filters :global(.tab-bar) { border-bottom: 1px solid var(--color-line); }
   .filters :global(.tab-bar) button { flex: none; width: 102px; font-size: 16px; }
+  .empty { padding: 12px 0 0; }
   .items { background: white; padding: 48px 38px; gap: 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .items > [role=alert] { grid-column: 1/-1; }
   .action { margin: 0; position: static; background: white; border-radius: 0 0 24px 24px; padding: 14px 0 76px; text-align: center; }

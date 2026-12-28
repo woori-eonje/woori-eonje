@@ -28,7 +28,7 @@ export function MeetingShare({ meeting, kind, busy }: { meeting: MeetingDetail; 
   }, [result]);
   if (!shareCard(meeting, kind)) return null;
   return <>
-    <Button outline size="sm" disabled={busy} onClick={() => setOpen(true)}>
+    <Button variant={result ? "primary" : "outline"} size={result ? undefined : "sm"} disabled={busy} onClick={() => setOpen(true)}>
       {result ? "확정 일정 공유" : "미응답자에게 알리기"}
     </Button>
     {open && !busy && <ShareDialog key={meeting.inviteUrl} id={meeting.meetingId} kind={kind} close={() => setOpen(false)} />}

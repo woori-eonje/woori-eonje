@@ -341,8 +341,8 @@ export default function WizardPage() {
       />
       <div className={styles.sheet}>
       <StepBar current={step} />
-      {step < 4 && restored && <div className="card tight" role="status">
-        <p className="t-body2">이 탭에서 작성하던 모임을 불러왔어요.</p>
+      {step < 4 && restored && <div className={styles.draft} role="status">
+        <p className="t-body2">작성 중인 모임을 불러왔어요.</p>
         <button className="chip" disabled={creating} onClick={() => {
           if (!window.confirm("작성한 내용을 지우고 처음부터 시작할까요?")) return;
           setStep(1);
@@ -657,7 +657,10 @@ export default function WizardPage() {
             <p className={styles.notice}>{inviteSharingNotice}</p>
 
             {organizerParticipationEnabled && data.joinAsParticipant && meetingId && inviteUrl && (
-              <MemberResponse source="created" organizer={organizer} meetingId={meetingId} inviteUrl={inviteUrl} deadline={deadline} />
+              <div className={styles.joinNext}>
+                <MemberResponse source="created" organizer={organizer} meetingId={meetingId} inviteUrl={inviteUrl} deadline={deadline} />
+                {organizer && <p className="t-cap"><Clock size={15} aria-hidden />내가 응답을 제출하면 모임 기간, 시간대, 소요 시간을 바꿀 수 없어요.</p>}
+              </div>
             )}
 
           <div className={styles.destinations}>

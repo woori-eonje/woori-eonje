@@ -462,7 +462,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
       </section>
       <section className={styles.picker}>
-        <div className={styles.heading}><h1>언제 만날 수 있어요?</h1><span className="pill ok">{editing ? "응답 수정 중" : "● 응답 수집 중"}</span></div>
+        <div className={styles.heading}><h1>언제 만날 수 있어요?</h1><span className={editing ? styles.editing : "pill ok"}>{editing ? "응답 수정 중" : "● 응답 수집 중"}</span></div>
       {days.length > 0 && <div className={styles.week} inert={submitting || !!latest || slotsChanged}>
         <h2><span>1</span>날짜 선택</h2>
         {editing && !feedback && picks === draftSource.saved && (
@@ -520,11 +520,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             <h2><span>3</span>가능한 시간을 눌러 주세요</h2>
           <details>
             <summary className="t-body2">빠른 설정</summary>
-          <div style={{
-            display: "flex", flexDirection: "column", gap: 12,
-            padding: 14, borderRadius: 16,
-            background: "var(--color-surface)", border: "1px solid var(--color-line)",
-          }}>
+          <div className={styles.quickPanel}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div>
                 <div className="t-cap"><b>{activeDay?.label} 시간 설정</b></div>
@@ -544,7 +540,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <button className="chip" style={{ justifyContent: "center" }} onClick={() => onQuick("fill-day")}>
-                {activeDay?.label} 전체 {MODE_LABEL[mode]}
+                {mode === "available" ? "○" : mode === "maybe" ? "△" : "×"} 전체 {MODE_LABEL[mode]}
               </button>
               <button className="chip" style={{ justifyContent: "center" }} onClick={() => onQuick("clear-day")}>
                 현재 날짜 지우기
@@ -642,6 +638,11 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         {submitError && (
           <div role="alert" className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>{submitError}</div>
         )}
+        <div className="summary">
+          <span>{summary.total} / {summary.total + summary.unanswered}칸 응답</span>
+          <span>○ 가능 {summary.ok}　△ 애매 {summary.m}　× 불가 {summary.x}</span>
+        </div>
+        <progress aria-label="응답 진행률" max={Math.max(1, summary.total + summary.unanswered)} value={summary.total} />
         {days.length > 0 && (
           <p className="t-cap" role="status">
             {summary.unanswered > 0
@@ -649,11 +650,6 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
               : "모든 시간에 응답했어요."}
           </p>
         )}
-        <div className="summary">
-          <span>{summary.total} / {summary.total + summary.unanswered}칸 응답</span>
-          <span>○ 가능 {summary.ok}　△ 애매 {summary.m}　× 불가 {summary.x}</span>
-        </div>
-        <progress aria-label="응답 진행률" max={Math.max(1, summary.total + summary.unanswered)} value={summary.total} />
         <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest || slotsChanged}>
           {submitting ? "제출 중…" : editing ? "수정 완료" : "제출하기"}
         </Button>

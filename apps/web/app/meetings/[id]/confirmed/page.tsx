@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
 import { TopBar, Button, StatusPill, Logo } from "@/components/primitives";
-import { Calendar, Share } from "@/components/icons";
+import { Calendar, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, getVoteDetails, listParticipants } from "@/lib/meetings";
 import { ApiError, getToken } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
@@ -132,7 +132,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
   }
 
   const confirmedDateLine = meeting?.confirmedStartAt
-    ? formatInTimeZone(meeting.confirmedStartAt, TZ, "M.d (EEE)", { locale: ko })
+    ? formatInTimeZone(meeting.confirmedStartAt, TZ, "M월 d일 (EEE)", { locale: ko })
     : null;
   const confirmedTimeLine = (meeting?.confirmedStartAt && meeting?.confirmedEndAt)
     ? `${formatInTimeZone(meeting.confirmedStartAt, TZ, "a h:mm", { locale: ko })} – ${formatInTimeZone(meeting.confirmedEndAt, TZ, "a h:mm", { locale: ko })}`
@@ -154,17 +154,18 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
         {actionError && <p role="alert" className="t-cap" style={{ color: "var(--color-error)" }}>{actionError}</p>}
 
         <h1>{meeting.status === "CLOSED" ? meeting.title : "모임 일정이 확정됐어요!"}</h1>
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12, position: "relative", overflow: "hidden" }}>
-
-
-          <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{meeting?.title ?? "모임"} · 확정</div>
-          <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, lineHeight: 1.2, letterSpacing: "-0.04em" }}>
-            {meeting.confirmedStartAt && <span className="date-leaf" aria-hidden="true">{formatInTimeZone(meeting.confirmedStartAt, TZ, "d")}</span>}
-            {confirmedDateLine ?? <span className="skeleton" style={{ display: "inline-block", width: 80, height: 28, borderRadius: 8 }} />}<br />
-            {confirmedTimeLine ?? <span className="skeleton" style={{ display: "inline-block", width: 140, height: 28, borderRadius: 8 }} />}
-          </h2>
-          <div className="dashed-divider" />
-          <p className="t-body2">{meeting?.description ?? ""}</p>
+        <div className="card schedule-ticket">
+          {meeting.confirmedStartAt && (
+            <span className="date-leaf" aria-hidden="true">
+              <small>{formatInTimeZone(meeting.confirmedStartAt, TZ, "M월")}</small>
+              {formatInTimeZone(meeting.confirmedStartAt, TZ, "d")}
+            </span>
+          )}
+          <div>
+            <b>{meeting.status === "CLOSED" ? "확정 시간" : meeting.title + " · 확정"}</b>
+            <h2>{confirmedDateLine}<br />{confirmedTimeLine}</h2>
+            {meeting.description && <p className="t-body2">{meeting.description}</p>}
+          </div>
         </div>
 
         <button className="download-time" onClick={handleCalendar}>
@@ -197,11 +198,11 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
             const people = participants.filter((participant) => participantStatuses?.get(participant.participantId) === group.key);
             if (people.length === 0) return null;
             return (
-              <div key={group.key} style={{ marginTop: 6 }}>
+              <div key={group.key} className="vote-names">
                 <div className="t-cap" style={{ color: group.color, fontWeight: 800, marginBottom: 5 }}>{group.label} {people.length}명</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {people.map((participant) => (
-                    <span key={participant.participantId} className="t-body2" style={{ maxWidth: "100%", display: "inline-block", padding: "7px 10px", borderRadius: 999, background: group.bg, color: group.color, fontWeight: 700 }}>
+                    <span key={participant.participantId} className="t-body2" style={{ maxWidth: "100%", display: "inline-block", padding: "4px 10px", borderRadius: 999, background: group.bg, color: group.color, fontWeight: 700 }}>
                       <ParticipantName name={participant.guestName} />{participant.isRequired ? " · 필수" : ""}
                     </span>
                   ))}
@@ -214,36 +215,28 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
           )}
         </div>
 
-        <div className="card tight" style={{ display: "grid", gap: 10 }}>
+        <div className="schedule-actions">
           <MeetingShare meeting={meeting} kind="result" busy={renewing} />
-          <label className="t-cap" htmlFor="result-link">결과 조회 링크</label>
-          <input className="input" id="result-link" value={meeting.inviteUrl} readOnly onFocus={e => e.target.select()} />
+          <Button
+            block variant={meeting.status === "CLOSED" ? "primary" : "outline"}
+            disabled={!confirmedTimeLine || renewing}
+            onClick={handleCopy}
+            leftIcon={<Copy size={17} color="currentColor" />}
+          >
+            {copied ? "일정 복사됨!" : meeting.status === "CLOSED" ? "확정 일정 복사" : "일정 복사"}
+          </Button>
+        </div>
+        <div className="card result-link">
+          <label htmlFor="result-link">결과 조회 링크</label>
           <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={fresh => {
             setMeeting(fresh);
             setCopied(false);
             setActionError(null);
           }} />
+          <input className="input" id="result-link" value={meeting.inviteUrl} readOnly onFocus={e => e.target.select()} />
+          <p className="t-cap">복사한 일정에 결과 조회 링크가 포함돼요. {inviteSharingNotice}</p>
         </div>
-
-        {/* Info strip */}
-        <div style={{
-          background: "var(--color-primary-soft)", borderRadius: 14,
-          padding: "12px 16px", fontSize: 13, lineHeight: 1.6, color: "var(--color-primary)", fontWeight: 600,
-        }}>
-          {meeting?.inviteUrl
-            ? <>복사한 일정에 결과 조회 링크가 포함돼요. {inviteSharingNotice}</>
-            : "확정 일정을 복사해 참여자에게 알려 주세요."}
-        </div>
-      <div className="bottom-bar">
-        <Button
-          block
-          primary
-          disabled={!confirmedTimeLine || renewing}
-          onClick={handleCopy}
-          leftIcon={<Share size={18} color="#fff" />}
-        >
-          {copied ? "일정 복사됨!" : "확정 일정 복사"}
-        </Button>
+        <div className="bottom-bar">
         <button
           onClick={() => router.push("/meetings")}
           style={{

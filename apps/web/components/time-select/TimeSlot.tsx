@@ -35,7 +35,7 @@ export function TimeSlot({ windowKey, time, state, onTap }: TimeSlotProps) {
     >
       <span>{time.replace(/오[전후] /g, "").replace(/시 – /, "–")}</span>
       {tag
-        ? <span className="tag" style={state === "unavail" ? { background: "var(--color-accent-soft)", color: "#B13446" } : undefined}>{tag}</span>
+        ? <span className="tag" style={state === "unavail" ? { background: "var(--color-accent-soft)", color: "#B13446" } : undefined} aria-hidden="true">{tag[0]}<b>{tag.slice(1)}</b></span>
         : null
       }
     </button>

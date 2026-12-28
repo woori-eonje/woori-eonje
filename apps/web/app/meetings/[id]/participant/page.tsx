@@ -1,6 +1,6 @@
 "use client";
 
-import { Mascot } from "@/components/SkyArt";
+import { Mascot, Stamp } from "@/components/SkyArt";
 
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -78,18 +78,21 @@ function Detail({ mid }: { mid: number }) {
         <div className="participant-detail">
           {vm && (
             <>
-              <section className="card" style={{ display: "grid", gap: 8 }}>
+              <section className="card personal-meeting">
+                <Stamp category={vm.categoryLabel === "스터디" ? "study" : vm.categoryLabel === "비즈니스" ? "business" : "friend"} />
                 <div className="t-cap">{vm.categoryLabel} · {vm.durationLabel}</div>
                 <h1 className="t-h2">{vm.title}</h1>
-                <InviteProgress invite={vm} />
+                {vm.organizerName && <p className="t-body2">{vm.organizerName}님이 초대했어요</p>}
                 {vm.description && <p className="t-body2">{vm.description}</p>}
-                <div className="divider" />
-                <div className="t-body2">후보 기간 {vm.periodLabel} · {vm.timeWindowLabel}</div>
-                <div className="t-body2">응답 마감 {vm.deadlineLabel}</div>
+                <dl>
+                  <dt>후보 기간</dt><dd>{vm.periodLabel} · {vm.timeWindowLabel}</dd>
+                  <dt>응답 마감</dt><dd>{vm.deadlineLabel}</dd>
+                </dl>
               </section>
-              <section className="card tight" style={{ background: "var(--color-primary-soft)" }}>
+              <section className="personal-status">
                 <h2 className="t-h3">{tab === "closed" ? "종료된 모임이에요" : tab === "confirmed" ? "확정 시간"
                   : tab === "confirm" ? "모임장이 시간을 정하고 있어요" : "응답을 받고 있어요"}</h2>
+                <InviteProgress invite={{ ...vm, organizerName: "" }} />
                 {confirmed && <strong style={{ color: "var(--color-primary)" }}>{confirmed}</strong>}
               </section>
             </>
@@ -109,7 +112,7 @@ function Detail({ mid }: { mid: number }) {
                   </summary>
                   {day.slots.map(slot => {
                     const state = answer.mine.picks[slot.slotId];
-                    return <div key={slot.slotId} className="t-body2" style={{ display: "flex", justifyContent: "space-between", paddingBlock: 7 }}>
+                    return <div key={slot.slotId} className="t-body2">
                       <span>{slot.timeLabel}</span>
                       <strong style={{ color: colors[state] ?? "var(--color-text-muted)" }}>{labels[state] ?? "미응답"}</strong>
                     </div>;
