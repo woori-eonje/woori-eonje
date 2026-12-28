@@ -70,7 +70,7 @@ describe('모임 핵심 흐름 (e2e)', () => {
   }
 
   /** 2일 뒤부터 이틀간 18~22시, 2시간짜리 모임. */
-  async function createMeeting(owner: string) {
+  async function createMeeting(owner: string, joinAsParticipant?: boolean) {
     const startDate = kstDate(2);
     const res = await api()
       .post('/api/meetings')
@@ -84,10 +84,17 @@ describe('모임 핵심 흐름 (e2e)', () => {
         availableEndTime: '22:00',
         durationHours: 2,
         responseDeadline: new Date(Date.now() + DAY_MS).toISOString(),
+        joinAsParticipant,
       })
       .expect(201);
-    const { meetingId, inviteUrl } = dataOf<MeetingCreated>(res);
-    return { meetingId, startDate, inviteToken: inviteUrl.split('/').pop()! };
+    const { meetingId, inviteUrl, myParticipation } =
+      dataOf<MeetingCreated>(res);
+    return {
+      meetingId,
+      startDate,
+      inviteToken: inviteUrl.split('/').pop()!,
+      myParticipation,
+    };
   }
 
   async function joinAsGuest(inviteToken: string, guestName: string) {
@@ -284,6 +291,107 @@ describe('모임 핵심 흐름 (e2e)', () => {
       respondedCount: 1,
     });
     expect(detail.inviteUrl).toContain(inviteToken);
+  });
+
+  it('참여를 켠 모임장은 초대 링크 없이 응답하고, 초대 링크로 와도 중복 등록되지 않는다', async () => {
+    const nickname = '모'.repeat(30); // 계정 닉네임 최대 길이
+    const owner = await loginAs(nickname);
+    const { meetingId, inviteToken, myParticipation } = await createMeeting(
+      owner,
+      true,
+    );
+    const participantId = myParticipation!.participantId;
+    expect(myParticipation).toEqual({
+      participantId,
+      guestName: nickname,
+      hasResponded: false,
+    });
+
+    const getDetail = async () =>
+      dataOf<MeetingDetail>(
+        await api()
+          .get(`/api/meetings/${meetingId}`)
+          .set('Authorization', owner)
+          .expect(200),
+      );
+    // 응답 전인 모임장도 미응답 인원에 들어간다(1명 중 0명 응답).
+    expect(await getDetail()).toMatchObject({
+      participantCount: 1,
+      respondedCount: 0,
+      myParticipation,
+    });
+
+    // 다른 참여자의 응답은 모임장의 응답 여부에 영향을 주지 않는다.
+    const { slots } = await getSlots(meetingId);
+    const slotIds = slots.slice(0, 2).map((s) => s.slotId);
+    const guest = await joinAsGuest(inviteToken, '민지');
+    await submit(meetingId, guest, slotIds).expect(200);
+    expect(await getDetail()).toMatchObject({
+      respondedCount: 1,
+      myParticipation: { hasResponded: false },
+    });
+
+    await api()
+      .post(`/api/meetings/${meetingId}/availability`)
+      .set('Authorization', owner)
+      .send({
+        participantId,
+        expectedVersion: 0,
+        items: slotIds.map((slotId) => ({ slotId, status: 'AVAILABLE' })),
+      })
+      .expect(200);
+
+    const joined = await api()
+      .post(`/api/invites/${inviteToken}/participants`)
+      .set('Authorization', owner)
+      .send({ guestName: nickname })
+      .expect(201);
+    expect(dataOf<ParticipantRegistered>(joined)).toEqual({
+      participantId,
+      guestName: nickname,
+      participantEditToken: null,
+    });
+    expect(await getDetail()).toMatchObject({
+      participantCount: 2,
+      respondedCount: 2,
+      myParticipation: { participantId, hasResponded: true },
+    });
+  });
+
+  it('참여를 끈 모임장은 상세를 조회하거나 모임을 수정해도 등록되지 않는다', async () => {
+    const owner = await loginAs('모임장');
+    const { meetingId, startDate, myParticipation } = await createMeeting(
+      owner,
+      false,
+    );
+    expect(myParticipation).toBeNull();
+
+    const base = `/api/meetings/${meetingId}`;
+    const requests = [
+      api().get(base),
+      api()
+        .patch(base)
+        .send({
+          title: '수정한 모임',
+          category: 'STUDY',
+          startDate,
+          endDate: startDate,
+          availableStartTime: '18:00',
+          availableEndTime: '22:00',
+          durationHours: 2,
+          responseDeadline: new Date(Date.now() + DAY_MS).toISOString(),
+          expectedVersion: 0,
+          joinAsParticipant: true, // 생성 전용 — 수정에서는 무시한다
+        }),
+      api().get(base),
+    ];
+    for (const req of requests) {
+      const res = await req.set('Authorization', owner).expect(200);
+      expect(dataOf<MeetingDetail>(res)).toMatchObject({
+        participantCount: 0,
+        myParticipation: null,
+      });
+    }
   });
 
   it('여러 확정 요청이 동시에 와도 하나만 성공한다', async () => {

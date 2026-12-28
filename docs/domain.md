@@ -24,6 +24,7 @@
 - `participant_edit_token`은 비회원 본인의 응답을 수정하기 위한 별도 토큰이다. 기기에서 참여 정보를 지워도 제출된 응답과 초대 링크는 유지된다.
 - 참여자는 닉네임만으로 식별하거나 응답을 덮어쓰지 않는다. 비회원은 참여자 ID와 수정 토큰을 사용한다.
 - **참여 PIN 재접속(ADR `0001`)**: 신규 비회원 등록부터는 모임 내 정규화 닉네임이 유일해야 하며(`participants.normalized_guest_name` unique), 닉네임+PIN(`POST /api/invites/{inviteToken}/participants/session`)으로 기존 edit_token 을 재발급받을 수 있다. 레거시 비회원(PIN 미설정)은 계속 edit_token 방식만 사용한다. PIN 잠금(429 `PARTICIPANT_PIN_LOCKED`)과 IP 제한(429 `PARTICIPANT_LOGIN_RATE_LIMITED`)은 코드를 나누고 `error.retryAt`(해제 시각)만 알려 준다 — 남은 시도 횟수는 비노출(ADR `0003`, #28).
+- **모임장 자동 참여(#93)**: 모임 생성 요청의 `joinAsParticipant: true`면 모임장을 계정 닉네임(1~30자) 그대로 회원 참여자로 함께 등록한다(생략·`false`면 등록 안 함. 화면 기본값 "켜짐"은 프론트가 `true`를 보내는 방식). 응답 전에는 다른 참여자와 똑같이 미응답 인원에 포함한다. 모임장의 등록·응답 여부는 생성 응답과 `GET /api/meetings/{id}`의 `myParticipation`으로 확인하며(미등록이면 `null`), 조회만으로 등록되지 않는다. 초대 링크로 다시 등록해도 기존 참여자를 돌려주고, 이름 길이(2~12자)는 새로 등록할 때만 검사한다. 모임장 본인의 응답도 응답 1건이라, 제출하면 기간·시간대·소요 시간은 수정할 수 없다.
 - 참여한 회원은 초대 링크 없이 `GET /api/meetings/{id}/participant-view`(JWT)로 모임 공개 정보(초대 링크 조회와 같은 형식)를, `.../availability/me`(Bearer)로 본인 응답을 본다. 참여자가 아니면(삭제된 참여자 포함) 존재를 숨기고 404 `MEETING_NOT_FOUND`(#71).
 
 ### 모임 상태머신

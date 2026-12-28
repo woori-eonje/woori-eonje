@@ -189,11 +189,19 @@ export interface CreateMeetingRequest {
    * 없으면 startDate~endDate 전체 범위를 사용. 각 날짜는 범위 안이어야 하고 중복 불가.
    */
   dates?: string[];
+  /**
+   * 선택: true 면 모임장을 계정 닉네임 그대로 참여자(MEMBER)로 함께 등록한다(#93).
+   * 없거나 false 면 등록하지 않는다.
+   */
+  joinAsParticipant?: boolean;
 }
 
-// 모임 수정(PATCH /api/meetings/{meetingId}) — 생성과 동일 필드 전체 교체.
+// 모임 수정(PATCH /api/meetings/{meetingId}) — 생성과 동일 필드 전체 교체(joinAsParticipant 제외).
 // 응답자가 0명일 때만 허용되며, 날짜/시간/소요 변경 시 슬롯이 재생성된다.
-export interface UpdateMeetingRequest extends CreateMeetingRequest {
+export interface UpdateMeetingRequest extends Omit<
+  CreateMeetingRequest,
+  'joinAsParticipant'
+> {
   /**
    * 필수 — 조회 시 받은 모임 버전(MeetingDetail.version). 그사이 다른 기기에서 수정돼 버전이
    * 바뀌었으면 409 MEETING_EDIT_CONFLICT. 없으면 400.
@@ -214,12 +222,23 @@ export interface UpdateMeetingInfoRequest {
   responseDeadline?: string;
 }
 
+/** 모임장 본인의 참여 정보(#93). 본인 응답 입력 화면으로 바로 들어갈 때 쓴다. */
+export interface MyParticipation {
+  participantId: number;
+  /** 자동 등록이면 계정 닉네임 그대로(1~30자) */
+  guestName: string;
+  /** 가능시간을 1개라도 제출했는지 */
+  hasResponded: boolean;
+}
+
 export interface MeetingCreated {
   meetingId: number;
   title: string;
   status: MeetingStatus;
   /** format: uri — 초대 링크 */
   inviteUrl: string;
+  /** joinAsParticipant 로 등록된 모임장의 참여 정보. 등록하지 않았으면 null */
+  myParticipation: MyParticipation | null;
 }
 
 // ── API DTO: 모임 조회 (GET /api/meetings, GET /api/meetings/{meetingId}) ──
@@ -258,6 +277,8 @@ export interface MeetingDetail extends MeetingSummary {
   inviteUrl: string;
   /** 모임 수정 버전 — 초기값 0, 모임장 수정(전체·부분) 성공마다 +1. 수정 시 expectedVersion 으로 보낸다 */
   version: number;
+  /** 모임장 본인의 참여 정보. 참여자로 등록돼 있지 않으면 null (조회만으로 등록되지 않는다) */
+  myParticipation: MyParticipation | null;
 }
 
 // ── API DTO: 초대 공개 정보 (GET /api/invites/{inviteToken}) ────

@@ -1478,6 +1478,83 @@ describe('MeetingsService.reissueInviteToken — 초대 링크 재발급(#63)', 
   });
 });
 
+describe('MeetingsService.createMeeting — 모임장 자동 참여(#93)', () => {
+  const NICKNAME = '가'.repeat(30); // 계정 닉네임 최대 길이(참여 이름 규칙 2~12자보다 김)
+
+  function setup() {
+    const createParticipant = jest.fn(
+      ({ data }: { data: { guestName: string } }) =>
+        Promise.resolve({ id: 50, ...data }),
+    );
+    const tx = {
+      meeting: {
+        create: ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve({ id: 1, ...data }),
+      },
+      availabilitySlot: { createMany: () => Promise.resolve({ count: 0 }) },
+      meetingStateLog: { create: () => Promise.resolve({}) },
+      user: {
+        findUniqueOrThrow: () => Promise.resolve({ nickname: NICKNAME }),
+      },
+      participant: { create: createParticipant },
+    };
+    const service = new MeetingsService(
+      {
+        $transaction: (fn: (t: typeof tx) => unknown) =>
+          Promise.resolve(fn(tx)),
+      } as unknown as PrismaService,
+      {} as unknown as RecommendationsService,
+    );
+    return { service, createParticipant };
+  }
+
+  it('true 면 계정 닉네임 그대로 회원 참여자로 등록하고 참여 정보를 돌려준다', async () => {
+    const { service, createParticipant } = setup();
+
+    const result = await service.createMeeting(
+      7,
+      makeBody(3, { joinAsParticipant: true }),
+    );
+
+    expect(createParticipant).toHaveBeenCalledTimes(1);
+    expect(createParticipant.mock.calls[0][0].data).toEqual({
+      meetingId: 1,
+      userId: 7,
+      guestName: NICKNAME,
+      participantType: ParticipantType.MEMBER,
+    });
+    expect(result.myParticipation).toEqual({
+      participantId: 50,
+      guestName: NICKNAME,
+      hasResponded: false,
+    });
+  });
+
+  it.each([undefined, false])('%s 면 등록하지 않는다', async (value) => {
+    const { service, createParticipant } = setup();
+
+    const result = await service.createMeeting(
+      7,
+      makeBody(3, { joinAsParticipant: value }),
+    );
+
+    expect(createParticipant).not.toHaveBeenCalled();
+    expect(result.myParticipation).toBeNull();
+  });
+
+  it('boolean 이 아니면 400', async () => {
+    const { service, createParticipant } = setup();
+
+    await expect(
+      service.createMeeting(
+        7,
+        makeBody(3, { joinAsParticipant: 'false' as unknown as boolean }),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(createParticipant).not.toHaveBeenCalled();
+  });
+});
+
 describe('MeetingsService.downloadCalendar — 확정·종료 모임(#92)', () => {
   const confirmed = {
     id: 1,

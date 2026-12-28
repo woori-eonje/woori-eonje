@@ -742,7 +742,8 @@ paths:
       summary: 참여자 등록 (비회원 edit token 발급 / 회원은 계정 연동)
       description: |
         Authorization: Bearer 가 있으면 로그인 사용자를 MEMBER 로 연동해 등록한다
-        (한 모임 1회 — 이미 참여했으면 기존 참여자를 그대로 반환, editToken 은 null).
+        (한 모임 1회 — 이미 참여했으면 기존 참여자를 그대로 반환, editToken 은 null.
+        이때 guestName 은 쓰지 않으며 길이도 검사하지 않는다).
         Bearer 가 없으면 기존처럼 GUEST 로 등록하고 participantEditToken 을 발급한다.
         409 PARTICIPANT_NICKNAME_TAKEN 은 GUEST 경로에서만 발생한다 — MEMBER 경로의 중복 등록은
         idempotent 하게 기존 참여자를 201 로 반환한다.
@@ -758,7 +759,7 @@ paths:
               type: object
               required: [guestName]
               properties:
-                guestName: { type: string, minLength: 2, maxLength: 12 }
+                guestName: { type: string, description: '새로 등록할 때 2~12자(위반 시 400). 이미 참여한 회원이면 검사하지 않음' }
                 pin:
                   type: string
                   pattern: '^\d{4}$'
@@ -1203,6 +1204,10 @@ components:
           type: array
           items: { type: string, format: date }
           description: '선택: 범위(startDate~endDate) 내 특정 날짜들만 슬롯 생성. 없으면 전체 범위. 각 날짜는 범위 안, 중복 불가.'
+        joinAsParticipant:
+          type: boolean
+          default: false
+          description: '선택: true 면 모임장을 계정 닉네임(1~30자) 그대로 참여자(MEMBER)로 함께 등록한다. 생성에서만 쓰며 모임 수정에서는 무시한다.'
       example:
         title: 6월 전시 모임
         description: 6월 초에 전시 보러 갈 사람들 일정 조율
@@ -1213,6 +1218,14 @@ components:
         availableEndTime: '23:00'
         durationHours: 2
         responseDeadline: '2026-05-30T23:59:00+09:00'
+    MyParticipation:
+      type: object
+      description: 모임장 본인의 참여 정보
+      required: [participantId, guestName, hasResponded]
+      properties:
+        participantId: { type: integer }
+        guestName: { type: string, description: '자동 등록이면 계정 닉네임 그대로(1~30자)' }
+        hasResponded: { type: boolean, description: 가능시간을 1개라도 제출했는지 }
     MeetingCreated:
       type: object
       properties:
@@ -1220,6 +1233,11 @@ components:
         title: { type: string }
         status: { $ref: '#/components/schemas/MeetingStatus' }
         inviteUrl: { type: string, format: uri }
+        myParticipation:
+          description: joinAsParticipant 로 등록된 모임장의 참여 정보. 등록하지 않았으면 null
+          oneOf:
+            - $ref: '#/components/schemas/MyParticipation'
+            - type: 'null'
     MeetingSummary:
       type: object
       properties:
@@ -1246,6 +1264,11 @@ components:
             durationHours: { type: integer }
             inviteUrl: { type: string, format: uri }
             version: { type: integer, description: '모임 수정 버전(초기값 0, 모임장 수정 성공마다 +1) — 수정 시 expectedVersion 으로 보냄' }
+            myParticipation:
+              description: 모임장 본인의 참여 정보. 참여자로 등록돼 있지 않으면 null (조회만으로 등록되지 않음)
+              oneOf:
+                - $ref: '#/components/schemas/MyParticipation'
+                - type: 'null'
     ConfirmResult:
       type: object
       properties:

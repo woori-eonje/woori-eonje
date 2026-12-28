@@ -15,6 +15,7 @@ import {
   type MeetingSummary,
   type Participant,
   type ParticipantsResponse,
+  ParticipantType,
   type UpdateMeetingInfoRequest,
   type UpdateMeetingRequest,
   ParticipantWindowStatus,
@@ -114,11 +115,18 @@ export class MeetingsService {
   ) {}
 
   // POST /api/meetings — JWT 필요. 모임 + 슬롯 + invite_token 을 한 트랜잭션으로 생성.
+  // joinAsParticipant 면 모임장도 같은 트랜잭션에서 참여자로 등록한다(#93).
   async createMeeting(
     ownerId: number,
     body: CreateMeetingRequest,
   ): Promise<MeetingCreated> {
     const input = this.validate(body);
+    const joinAsParticipant: unknown = body.joinAsParticipant ?? false;
+    if (typeof joinAsParticipant !== 'boolean') {
+      throw new BadRequestException(
+        'joinAsParticipant 는 true 또는 false 여야 합니다.',
+      );
+    }
 
     const [startHour] = input.availableStartTime.split(':').map(Number);
     const [endHour] = input.availableEndTime.split(':').map(Number);
@@ -130,7 +138,7 @@ export class MeetingsService {
     const inviteToken = randomUUID();
     const responseDeadline = new Date(input.responseDeadline);
 
-    const meeting = await this.prisma.$transaction(async (tx) => {
+    const { meeting, me } = await this.prisma.$transaction(async (tx) => {
       const created = await tx.meeting.create({
         data: {
           ownerId,
@@ -168,7 +176,23 @@ export class MeetingsService {
         },
       });
 
-      return created;
+      if (!joinAsParticipant) {
+        return { meeting: created, me: null };
+      }
+      // 계정 닉네임(1~30자)을 그대로 쓴다 — 초대 링크 등록의 2~12자 규칙은 적용하지 않는다.
+      const { nickname } = await tx.user.findUniqueOrThrow({
+        where: { id: ownerId },
+        select: { nickname: true },
+      });
+      const me = await tx.participant.create({
+        data: {
+          meetingId: created.id,
+          userId: ownerId,
+          guestName: nickname,
+          participantType: ParticipantType.MEMBER,
+        },
+      });
+      return { meeting: created, me };
     });
 
     const webBaseUrl = process.env.WEB_BASE_URL ?? 'http://localhost:3000';
@@ -178,6 +202,11 @@ export class MeetingsService {
       title: meeting.title,
       status: meeting.status,
       inviteUrl: `${webBaseUrl}/invite/${meeting.inviteToken}`,
+      myParticipation: me && {
+        participantId: me.id,
+        guestName: me.guestName,
+        hasResponded: false,
+      },
     };
   }
 
@@ -504,9 +533,17 @@ export class MeetingsService {
   async getMeeting(meetingId: number, userId: number): Promise<MeetingDetail> {
     const meeting = await this.prisma.meeting.findUnique({
       where: { id: meetingId },
-      include: { _count: { select: { participants: true } } },
+      include: {
+        _count: { select: { participants: true } },
+        participants: {
+          where: { userId },
+          select: { id: true, guestName: true },
+        },
+      },
     });
     assertMeetingOwner(meeting, userId);
+    // 회원은 한 모임에 한 번만 참여하므로(unique) 많아야 1건.
+    const me = meeting.participants.at(0);
 
     // respondedCount: 가능시간을 1개라도 제출한 distinct 참여자 수.
     const responded = await this.prisma.participantAvailability.findMany({
@@ -541,6 +578,13 @@ export class MeetingsService {
       respondedCount: responded.length,
       // 모임장 전용 엔드포인트(assertMeetingOwner 통과) — 항상 ORGANIZER.
       role: MeetingRole.ORGANIZER,
+      myParticipation: me
+        ? {
+            participantId: me.id,
+            guestName: me.guestName,
+            hasResponded: responded.some((r) => r.participantId === me.id),
+          }
+        : null,
     };
   }
 
