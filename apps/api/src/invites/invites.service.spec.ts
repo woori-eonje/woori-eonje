@@ -277,6 +277,72 @@ describe('InvitesService.registerParticipant — 비회원 PIN', () => {
   });
 });
 
+describe('InvitesService.registerParticipant — 회원 이름 길이(#93)', () => {
+  const LONG_NAME = '가'.repeat(30); // 자동 등록된 모임장의 계정 닉네임
+
+  function setup(rows: FakeParticipantRow[]) {
+    const prisma = Object.assign(
+      makeInvitesFakePrisma(
+        {
+          id: 1,
+          inviteToken: 'invite-1',
+          inviteTokenExpiresAt: null,
+          status: 'COLLECTING',
+        },
+        rows,
+      ),
+      { user: { findUnique: () => Promise.resolve({}) } },
+    );
+    const jwt = {
+      verifyAsync: () => Promise.resolve({ sub: 7 }),
+    } as unknown as JwtService;
+    return new InvitesService(prisma, jwt);
+  }
+
+  it('이미 참여한 회원은 이름이 2~12자가 아니어도 기존 참여자를 돌려준다', async () => {
+    const rows: FakeParticipantRow[] = [
+      {
+        id: 50,
+        meetingId: 1,
+        userId: 7,
+        guestName: LONG_NAME,
+        normalizedGuestName: null,
+        participantType: 'MEMBER',
+        editToken: null,
+        pinHash: null,
+        pinFailedAttempts: 0,
+        pinLockedUntil: null,
+      },
+    ];
+
+    await expect(
+      setup(rows).registerParticipant(
+        'invite-1',
+        { guestName: LONG_NAME },
+        'Bearer token',
+      ),
+    ).resolves.toEqual({
+      participantId: 50,
+      guestName: LONG_NAME,
+      participantEditToken: null,
+    });
+    expect(rows).toHaveLength(1);
+  });
+
+  it('처음 참여하는 회원은 그대로 2~12자만 받는다', async () => {
+    const rows: FakeParticipantRow[] = [];
+
+    await expect(
+      setup(rows).registerParticipant(
+        'invite-1',
+        { guestName: LONG_NAME },
+        'Bearer token',
+      ),
+    ).rejects.toThrow('닉네임은 2~12자여야 합니다.');
+    expect(rows).toHaveLength(0);
+  });
+});
+
 describe('InvitesService.participantSession', () => {
   const meeting: FakeMeetingRow = {
     id: 1,

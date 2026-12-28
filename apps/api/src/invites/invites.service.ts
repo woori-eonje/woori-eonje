@@ -98,11 +98,6 @@ export class InvitesService {
     body: RegisterParticipantRequest,
     authHeader?: string,
   ): Promise<ParticipantRegistered> {
-    const guestName = body?.guestName?.trim();
-    if (!guestName || guestName.length < 2 || guestName.length > 12) {
-      throw new BadRequestException('닉네임은 2~12자여야 합니다.');
-    }
-
     const meeting = await this.prisma.meeting.findUnique({
       where: { inviteToken },
     });
@@ -155,7 +150,16 @@ export class InvitesService {
           participantEditToken: existing.editToken,
         };
       }
+    }
 
+    // 이름 검사는 새로 등록할 때만 — 자동 등록된 모임장(#93)의 이름은 계정 닉네임(1~30자)이라
+    // 먼저 검사하면 이미 참여한 모임장이 거부된다.
+    const guestName = body?.guestName?.trim();
+    if (!guestName || guestName.length < 2 || guestName.length > 12) {
+      throw new BadRequestException('닉네임은 2~12자여야 합니다.');
+    }
+
+    if (userId !== null) {
       try {
         const member = await this.prisma.participant.create({
           data: {
