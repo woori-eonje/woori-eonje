@@ -137,6 +137,7 @@ E2E_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/whenwe_e2e" pnpm
 - [API 계약(OpenAPI)](openapi/openapi.yaml)
 - [의사결정 기록(ADR)](docs/decisions)
 - [개발 가이드](docs/development.md)
+- [웹 실행과 테스트, 카카오톡 공유 설정](apps/web/README.md)
 - [배포 가이드](docs/deploy.md)
 - [남은 일과 미룬 이유](docs/backend-roadmap-v2.md)
 
@@ -145,4 +146,4 @@ E2E_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/whenwe_e2e" pnpm
 | 담당 | GitHub |
 |---|---|
 | 백엔드: API, DB, 서버 운영 | [sungsmith](https://github.com/sungsmith) |
-| 프론트엔드: 화면, 사용자 흐름 | [kimsomi0126](https://github.com/kimsomi0126) |
+| 프론트엔드: 모임 생성과 시간 선택 화면, 추천 결과 표시, 일정 공유 | [kimsomi0126](https://github.com/kimsomi0126) |
