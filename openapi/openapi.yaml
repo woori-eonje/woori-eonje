@@ -718,7 +718,7 @@ paths:
       summary: 초대 링크로 확정 일정 .ics 다운로드 (비회원용)
       description: |
         확정된 모임의 iCalendar 파일을 반환한다(봉투로 감싸지 않는 텍스트 응답, 모임장용과 같은 내용).
-        응답 마감·초대 만료와 무관하게 받을 수 있다. 미확정이면 409 MEETING_NOT_CONFIRMED.
+        응답 마감·초대 만료와 무관하게, 종료(CLOSED) 후에도 받을 수 있다. 미확정이면 409 MEETING_NOT_CONFIRMED.
       security: []
       responses:
         '200':
@@ -973,7 +973,7 @@ paths:
       tags: [Calendar]
       operationId: downloadCalendar
       summary: 확정 일정 .ics 다운로드
-      description: 확정된 모임의 iCalendar 파일을 반환한다. (봉투로 감싸지 않는 텍스트 응답)
+      description: 확정된 모임(종료된 CLOSED 포함)의 iCalendar 파일을 반환한다. (봉투로 감싸지 않는 텍스트 응답)
       responses:
         '200':
           description: iCalendar 파일
@@ -1270,7 +1270,7 @@ components:
         availableStartTime: { type: string, description: 'HH:mm' }
         availableEndTime: { type: string, description: 'HH:mm' }
         responseDeadline: { type: string, format: date-time }
-        confirmedStartAt: { type: [string, 'null'], format: date-time }   # CONFIRMED 일 때만 채워짐
+        confirmedStartAt: { type: [string, 'null'], format: date-time }   # CONFIRMED·CLOSED 일 때만 채워짐
         confirmedEndAt: { type: [string, 'null'], format: date-time }
         organizerName: { type: string, description: 모임장 계정 닉네임 }
         participantCount: { type: integer, description: 참여 등록한 인원(응답 제출 여부 무관) }

@@ -21,7 +21,7 @@ pnpm --filter web lint                # 프론트 lint
 pnpm --filter api lint                # 백엔드 lint
 pnpm --filter api test                # 백엔드 전체 테스트 (jest)
 pnpm --filter api test -- app.controller   # 단일 테스트 (정규식 패턴 매칭)
-pnpm --filter api test:e2e            # e2e 테스트
+E2E_DATABASE_URL=<e2e 전용 DB 주소> pnpm --filter api test:e2e   # e2e 테스트 (아래 주의사항 참고)
 ```
 
 ## 환경 주의사항
@@ -29,6 +29,8 @@ pnpm --filter api test:e2e            # e2e 테스트
 - **공유 타입**: `@whenwe/types`는 `dist`(컴파일 산출물)를 export한다. 앱이 새 타입을 못 찾으면 `pnpm --filter @whenwe/types build`를 먼저 실행하거나 `dev`(watch)를 켜둘 것.
 - **포트**: web=3000, api=3001(`main.ts`에서 `process.env.PORT ?? 3001`로 분리됨). 동시 구동 가능.
 - **DB 연결**: `apps/api/.env`의 `DATABASE_URL` 사용. NestJS는 .env 자동 로드 안 하므로 `main.ts` 최상단에서 `import 'dotenv/config'`로 로드한다. 로컬은 brew PostgreSQL 17(`postgresql://sungjiwon@localhost:5432/whenwe`). `.env.example` 참고.
+- **e2e 테스트 DB**: 실제 PostgreSQL에 데이터를 쓴다. `DATABASE_URL`은 쓰지 않고 `E2E_DATABASE_URL`이 없으면 실행을 거부한다. DB 이름에는 `e2e`가 들어가야 한다(예: `whenwe_e2e`). DB가 없어도 만들어지고 마이그레이션이 적용된다.
+- **CI**: PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 API(lint·타입·빌드·단위·e2e·마이그레이션)와 웹(lint·타입·단위)을 검사한다. 웹 빌드는 Vercel이 확인한다.
 - **Prisma 7 주의**: `apps/api`에 Prisma 7 사용. v6 이전과 다른 점:
   - 연결 URL은 `schema.prisma`가 아니라 **`apps/api/prisma.config.ts`** 에서 관리. 스키마 datasource에 `url`을 다시 넣지 말 것.
   - 런타임 `PrismaClient`는 **드라이버 어댑터 필수**(Rust 엔진 제거됨). `@prisma/adapter-pg` + `pg`로 `PrismaService`(`src/prisma/`)에서 주입 완료. 전역 `PrismaModule`로 어디서나 주입 가능.

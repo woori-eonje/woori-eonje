@@ -307,7 +307,7 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
           setCopyError(null);
           onRenew(m);
         }} />
-        {meeting.status !== "CLOSED" && <MeetingActions meeting={meeting} onUpdated={onUpdated} />}
+        <MeetingActions meeting={meeting} onUpdated={onUpdated} />
         {meeting?.inviteUrl && <p className="t-cap" style={{ width: "100%", margin: 0 }}>{inviteSharingNotice}</p>}
         {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
@@ -1257,7 +1257,7 @@ function Dashboard({ mid, tab, setTab }: {
         if (request !== meetingRequest.current) return;
         setMeetingError(null);
         setCheckFailed(false);
-        if (data.status === "CONFIRMED") {
+        if (data.status === "CONFIRMED" || data.status === "CLOSED") {
           router.replace(`/meetings/${mid}/confirmed`);
           return;
         }
@@ -1341,7 +1341,7 @@ function Dashboard({ mid, tab, setTab }: {
 
   useEffect(() => {
     return watchParticipants(mid, meeting, () => getMeeting(mid), refresh, setCheckFailed, async () => {
-      if (!meeting?.respondedCount || meeting.status === "CLOSED") return false;
+      if (!meeting?.respondedCount) return false;
       const { recommendations } = await getRecommendations(mid);
       return !recs || recs.length !== recommendations.length ||
         recommendations.some((r, i) => recs[i].recommendationId !== r.recommendationId);
@@ -1423,10 +1423,8 @@ function Dashboard({ mid, tab, setTab }: {
               )}
         </> : meeting && (
           <div className="card">
-            {meeting.status === "CLOSED"
-              ? <MeetingHero meeting={meeting} onUpdated={setMeeting} onRenew={handleRenewal} />
-              : <h1 className="t-h2">{meeting.title}</h1>}
-            <p className="t-body2">{meeting.status === "CLOSED" ? "종료된 모임이에요." : "아직 응답 수집을 시작하지 않았어요."}</p>
+            <h1 className="t-h2">{meeting.title}</h1>
+            <p className="t-body2">아직 응답 수집을 시작하지 않았어요.</p>
             <Link className="btn outline" href="/meetings">내 모임으로</Link>
           </div>
         )}

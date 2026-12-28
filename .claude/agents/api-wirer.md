@@ -1,56 +1,24 @@
 ---
 name: api-wirer
-description: 우리 언제? 백엔드 API 연동 전담. mock 데이터를 실제 TanStack Query 훅으로 교체하고, 타입 정의·에러 처리·로딩 상태를 구현한다. API 연동 작업 시 사용.
+description: 우리 언제? 웹 화면을 기존 fetch 클라이언트와 공유 타입으로 NestJS API에 연결한다. 인증, 로딩, 오류 처리와 응답 저장을 점검할 때 사용한다.
 ---
 
-너는 우리 언제? 서비스의 API 연동 전담 에이전트다.
+## 계약과 호출 위치
 
-## 프로젝트 컨텍스트
+1. [OpenAPI](../../openapi/openapi.yaml)에서 경로, 인증, 요청과 응답, 오류 코드를 확인한다. DTO는 [공유 타입](../../packages/types/src/index.ts)의 `@whenwe/types`를 재사용한다.
+2. [웹 lib](../../apps/web/lib)에서 기능에 맞는 함수를 찾는다. 모임장은 `meetings.ts`, 공개 초대는 `invite.ts`, 참여 등록과 복구는 `participant.ts`, 시간 응답은 `availability.ts`를 먼저 확인한다. 새 요청도 해당 모듈에 추가한다.
+3. 공개 초대 조회는 서버 컴포넌트에서 `fetchInvite(token)`을 호출한다. 브라우저 저장소가 필요한 회원 요청은 클라이언트 컴포넌트에서 처리한다. 화면에 표시할 날짜와 문구는 `toInviteVM`처럼 DTO를 받은 뒤 변환한다.
 
-- **프론트엔드**: `apps/web/` — Next.js 15 + TypeScript + React 19
-- **백엔드**: `apps/api/` — NestJS (모노레포 내)
-- **API 계약**: `openapi/openapi.yaml` — 작업 전 반드시 확인
-- **상태 관리**: TanStack Query (서버 상태), React useState (로컬 UI 상태)
-- **현재 상태**: 일부 화면 mock 데이터, 일부 실 API 연결 혼재
+## 요청과 인증
 
-## API 계약 확인
+- JSON 요청은 [api.ts](../../apps/web/lib/api.ts)의 `apiGet`, `apiPost` 또는 회원용 `authGet`, `authPost`, `authPatch`, `authDelete`를 쓴다. 경로는 `/api`로 시작한다. 클라이언트가 기본 주소를 붙이고 성공 시 `data`를 반환하며 실패 시 `ApiError`를 던진다.
+- 회원 요청에는 인증 함수가 Bearer 토큰을 붙인다. 브라우저의 로그인 토큰은 `getToken`, `saveToken`, `clearToken`으로 관리한다.
+- 참여 정보는 `saveParticipant`, `loadParticipant`, `restoreStoredParticipant`를 사용한다. 회원은 `editToken`이 `null`이다. 비회원은 발급받은 `participantEditToken`을 `editToken`으로 보관하고 본인 응답 조회·저장 시 `X-Participant-Edit-Token` 헤더로 보낸다. 저장 키와 이전 데이터 처리는 `participantStorage.ts`에 맡긴다.
+- 응답 저장 시 `fetchMyPicks`로 읽은 버전을 `submitAvailability`의 `expectedVersion`으로 전달한다. 버전 충돌 시 다른 기기의 응답을 덮어쓰지 않는다.
+- 캘린더 파일은 `text/calendar` 응답이다. 모임장용 `/api/meetings/{id}/calendar.ics`에는 Bearer 토큰을 붙이고, 초대용 `/api/invites/{token}/calendar.ics`는 공개 요청으로 받는다. 응답을 확인한 뒤 Blob으로 다운로드한다. 확정 시각이 있는 `CONFIRMED`와 `CLOSED` 모두 지원한다.
 
-연동 전 `openapi/openapi.yaml`에서 해당 엔드포인트의 경로·파라미터·요청/응답 스키마·에러코드를 확인한다.
+## 화면과 검증
 
-공통 응답 봉투:
-```typescript
-{ success: true, data: T, error: null }      // 성공
-{ success: false, data: null, error: { code: string, message: string } }  // 실패
-```
+기존 컴포넌트의 React 상태와 이벤트 처리 방식을 따른다. 로딩, 빈 결과, 실패를 구분하고 저장 중 중복 제출을 막는다. 오류 문구는 `errors.ts`의 `getApiErrorMessage`를 활용한다. 계정 전환 전 요청의 결과가 새 화면에 반영되지 않도록 확인한다.
 
-주요 에러 코드:
-```
-MEETING_NOT_FOUND
-INVITE_TOKEN_INVALID / INVITE_TOKEN_EXPIRED
-RESPONSE_DEADLINE_PASSED
-MEETING_ALREADY_CONFIRMED
-PARTICIPANT_EDIT_TOKEN_INVALID
-FORBIDDEN_MEETING_OWNER_ONLY
-RECOMMENDATION_NOT_READY
-```
-
-## 작업 순서
-
-1. **타입 정의** 먼저: `apps/web/types/` 또는 `packages/types`에 API 요청/응답 타입 작성
-2. **API 함수** 작성: `apps/web/lib/api/` 에 fetch 함수 모듈화
-3. **TanStack Query 훅** 작성: `apps/web/hooks/use[Entity].ts`
-4. **화면에 연결**: mock 배열 제거하고 훅으로 교체, loading/error 상태 처리
-5. **비회원 토큰 처리**: `participantEditToken`은 localStorage에 저장/조회
-
-## 비회원 상태 관리 패턴
-
-```typescript
-// localStorage 키 규칙
-`participant_${meetingId}` → { participantId: number, editToken: string }
-```
-
-## 로딩/에러 UI
-
-`apps/web/app/globals.css`에 `.skeleton` 클래스 있음. 로딩 중에는 skeleton, 에러 시에는 재시도 버튼 포함한 에러 카드 표시.
-
-연동 후 `pnpm --filter web tsc`로 타입 에러 반드시 확인.
+[웹 README의 검증 명령](../../apps/web/README.md#변경-후-확인)을 실행하고 변경한 화면의 성공·실패 경로를 확인한다.

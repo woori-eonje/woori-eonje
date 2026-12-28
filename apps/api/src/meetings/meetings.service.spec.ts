@@ -1477,3 +1477,44 @@ describe('MeetingsService.reissueInviteToken — 초대 링크 재발급(#63)', 
     );
   });
 });
+
+describe('MeetingsService.downloadCalendar — 확정·종료 모임(#92)', () => {
+  const confirmed = {
+    id: 1,
+    ownerId: 7,
+    title: '송년회',
+    description: null,
+    confirmedStartAt: new Date('2026-12-20T10:00:00.000Z'),
+    confirmedEndAt: new Date('2026-12-20T12:00:00.000Z'),
+  };
+  const makeService = (meeting: object) =>
+    new MeetingsService(
+      {
+        meeting: { findUnique: () => Promise.resolve(meeting) },
+      } as unknown as PrismaService,
+      {} as unknown as RecommendationsService,
+    );
+
+  it.each([MeetingStatus.CONFIRMED, MeetingStatus.CLOSED])(
+    '%s 모임은 .ics 를 돌려준다',
+    async (status) => {
+      const ics = await makeService({ ...confirmed, status }).downloadCalendar(
+        1,
+        7,
+      );
+      expect(ics).toContain('DTSTART:20261220T100000Z');
+    },
+  );
+
+  it('확정 전이면 409(MEETING_NOT_CONFIRMED)', async () => {
+    const service = makeService({
+      ...confirmed,
+      status: MeetingStatus.READY_TO_CONFIRM,
+      confirmedStartAt: null,
+      confirmedEndAt: null,
+    });
+    await expect(service.downloadCalendar(1, 7)).rejects.toMatchObject({
+      code: 'MEETING_NOT_CONFIRMED',
+    });
+  });
+});

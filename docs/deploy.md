@@ -1,78 +1,88 @@
-# 배포 가이드 — Vercel + Railway + Neon
+# 배포 가이드
 
 ## 구성
-```
-web (apps/web, Next 16)  → Vercel        (SSR/정적)
-api (apps/api, NestJS)   → Railway       (상시 가동 컨테이너)
-db  (PostgreSQL)         → Neon          (클라우드 Postgres, 무료 티어)
-```
-**왜 Railway(상시 가동)인가**: `@nestjs/schedule`로 마감 자동 전환(COLLECTING→READY_TO_CONFIRM) cron이 도므로 persistent 프로세스가 필요. 서버리스(Vercel Functions)나 sleep 되는 무료 호스트로는 cron이 불안정.
 
-> DB는 종류가 바뀌는 게 아니라 **같은 PostgreSQL을 Neon이 호스팅**할 뿐. 코드/Prisma 무변경, `DATABASE_URL`만 교체.
+```
+브라우저 ─→ 웹  (apps/web)   Vercel               https://woori-eonje.app
+        └→ API (apps/api)   Oracle Cloud VM      https://api.woori-eonje.app
+                             └ Nginx(HTTPS) → NestJS(PM2) → PostgreSQL(같은 VM, 외부 접속 차단)
+```
 
----
+- API를 항상 켜져 있는 서버에 두는 이유: 응답 마감과 모임 종료를 5분마다 처리하는 스케줄러(`@nestjs/schedule`)가 API 프로세스 안에서 돈다. 요청이 있을 때만 켜지는 서버리스나 잠드는 무료 호스트에서는 제때 돌지 않는다.
+- VM 한 대에 API와 DB가 함께 있어, VM이 멈추면 API 전체가 멈춘다.
 
 ## 환경변수
 
-### api (Railway)
-| 키 | 예시 | 비고 |
+### API (`apps/api/.env`)
+
+| 키 | 운영 값 | 비고 |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://U:P@ep-xxx.aws.neon.tech/whenwe?sslmode=require` | Neon **직접(direct)** 연결, `sslmode=require` 필수 |
-| `JWT_SECRET` | (랜덤 64자+) | 미설정 시 부팅 실패 |
-| `WEB_BASE_URL` | `https://woori-eonje.vercel.app` | inviteUrl · 비밀번호 재설정 링크 생성용 |
-| `CORS_ORIGIN` | `https://woori-eonje.vercel.app` | 쉼표로 여러 개 가능 |
-| `PORT` | (Railway 자동 주입) | 코드가 `process.env.PORT` 사용 |
-| `RESEND_API_KEY` | `re_xxxxxxxx` | **미설정 시 부팅 실패** — `MailService` 생성자가 예외를 던져 앱 전체가 안 뜬다 |
-| `MAIL_FROM` | `noreply@woori-eonje.app` | 비밀번호 재설정 발신 주소. Resend 에서 SPF/DKIM 인증이 끝난 도메인이어야 실제 발송됨. 미설정 시 이 값으로 폴백 |
+| `DATABASE_URL` | `postgresql://USER:PASS@localhost:5432/DB_NAME?schema=public` | 같은 서버라 SSL 설정이 필요 없다 |
+| `JWT_SECRET` | 임의의 긴 문자열 | **없으면 부팅 실패.** 바꾸면 기존 로그인이 모두 풀린다 |
+| `WEB_BASE_URL` | `https://woori-eonje.app` | 초대 링크와 비밀번호 재설정 링크에 쓴다 |
+| `CORS_ORIGIN` | `https://woori-eonje.app` | 쉼표로 여러 개. 와일드카드는 안 된다 |
+| `PORT` | `3001` | 없으면 3001 |
+| `RESEND_API_KEY` | Resend에서 발급 | **없으면 부팅 실패** |
+| `MAIL_FROM` | `noreply@woori-eonje.app` | Resend에서 인증한 도메인이어야 발송된다. 없으면 이 값을 쓴다 |
 
-### web (Vercel)
-| 키 | 예시 |
+### 웹 (Vercel)
+
+| 키 | 운영 값 | 비고 |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://api.woori-eonje.app` | 빌드할 때 들어가므로 바꾸면 다시 배포한다 |
+| `NEXT_PUBLIC_KAKAO_JS_KEY` | 카카오 JavaScript 키 | 없으면 카카오톡 공유 버튼 없이 기기 공유와 문구 복사만 쓴다 |
+
+## 배포 순서
+
+기능 브랜치는 `develop-fetch`에 모으고, 배포할 때 `develop-fetch`를 `main`에 병합한다.
+
+### 1. 웹
+
+`main`에 병합하면 Vercel이 자동으로 배포한다. 프로젝트 설정은 다음과 같다.
+
+- **Root Directory:** `apps/web`
+- **Build Command:** `pnpm --filter @whenwe/types build && pnpm run build` (공유 타입을 먼저 빌드해야 한다)
+
+### 2. API
+
+자동 배포가 없다. 서버에 접속해 저장소 폴더에서 실행한다.
+
+```bash
+git pull --ff-only origin main \
+  && pnpm install --frozen-lockfile \
+  && pnpm --filter @whenwe/types build \
+  && pnpm --filter api exec prisma generate \
+  && pnpm --filter api build \
+  && pnpm --filter api db:deploy \
+  && pm2 restart whenwe-api
+```
+
+한 단계가 실패하면 다음으로 넘어가지 않게 `&&`로 이었다. 중간에 멈추면 **재시작하지 말고** 원인부터 고친다. 빌드는 기존 `dist`를 지우고 시작하므로, 실패한 상태로 재시작하면 돌고 있던 API까지 내려간다.
+
+### 웹과 API의 순서
+
+한 번에 `main`에 병합하면 웹이 먼저 나가고 API가 나중에 나간다. API가 먼저여야 하는 변경은 API 변경만 먼저 `main`에 병합해 배포한 뒤, 웹 변경을 병합한다. 순서가 중요한지는 PR 설명에서 확인한다.
+
+### 3. 확인
+
+```bash
+curl -i https://api.woori-eonje.app/api/invites/no-such-token
+```
+
+`404`와 `{"success":false,...}` JSON이 오면 API와 DB가 정상이다. 이어서 화면에서 로그인, 모임 만들기, 비회원 참여, 확정을 확인한다.
+
+## 운영
+
+- **로그와 상태:** `pm2 status`, `pm2 logs whenwe-api --lines 50 --nostream`
+- **`.env`를 바꿨을 때:** `pm2 restart whenwe-api` (시작할 때 `.env`를 다시 읽는다)
+- **DB 백업:** 관리형 DB의 자동 백업이 없어, 서버 cron으로 매일 새벽 덤프를 만들고 최근 7개를 보관한다. 같은 디스크에 저장하므로 VM이 사라지면 백업도 사라진다.
+
+## 흔한 문제
+
+| 증상 | 원인과 해결 |
 |---|---|
-| `NEXT_PUBLIC_API_URL` | `https://woori-eonje-api.up.railway.app` |
-
----
-
-## 절차
-
-### 1. Neon (DB)
-1. neon.tech 프로젝트 생성 → DB(`whenwe`) 생성.
-2. **Connection string** 복사 — 상시 가동 서버이므로 *pooled*가 아니라 **direct** 엔드포인트 권장, `sslmode=require` 포함.
-3. (마이그레이션은 아래 Railway 배포 시 `prisma migrate deploy`가 자동 적용 — 수동으로 미리 할 필요 없음.)
-
-### 2. Railway (api)
-1. New Project → Deploy from GitHub repo (이 레포, 브랜치 `develop-fetch` 또는 `main`).
-2. **Settings**:
-   - **Build Command**:
-     ```
-     pnpm install --frozen-lockfile && pnpm --filter @whenwe/types build && pnpm --filter api build
-     ```
-     (install 시 `postinstall: prisma generate`로 Prisma 클라이언트 생성됨)
-   - **Start Command**:
-     ```
-     pnpm --filter api db:deploy && pnpm --filter api start:prod
-     ```
-     (`db:deploy` = `prisma migrate deploy` → 운영 DB에 마이그레이션 적용, 그 후 `node dist/main`)
-3. **Variables**: 위 api 환경변수 입력 (`DATABASE_URL`은 Neon 문자열).
-4. 배포 후 공개 도메인 확인(예: `https://...up.railway.app`). 헬스 체크: `GET /api/invites/<없는토큰>` → 404 봉투면 정상 기동.
-
-### 3. Vercel (web)
-1. Import Git Repository → 이 레포 선택.
-2. **Root Directory**: `apps/web`.
-3. **Build Command** (override): `pnpm --filter @whenwe/types build && pnpm run build`
-   - (`@whenwe/types` dist를 먼저 빌드해야 web이 타입을 찾음. pnpm `--filter`는 워크스페이스 어디서든 해소됨.)
-4. Install Command: 기본(pnpm). Output: 기본(`.next`).
-5. **Environment Variables**: `NEXT_PUBLIC_API_URL` = Railway api 도메인.
-
-### 4. 마무리 (양쪽 도메인 확정 후)
-- Railway `CORS_ORIGIN`·`WEB_BASE_URL`을 **실제 Vercel 도메인**으로 설정 → api 재배포.
-- Vercel `NEXT_PUBLIC_API_URL`을 실제 Railway 도메인으로 → web 재배포.
-- 전체 플로우 점검: 회원가입→로그인→모임생성→초대링크→비회원 참여→제출→추천→확정→.ics.
-
----
-
-## 흔한 함정
-- **CORS**: api `CORS_ORIGIN`이 Vercel 도메인과 정확히 일치해야 함(프로토콜·서브도메인 포함). Vercel preview 도메인까지 허용하려면 쉼표로 추가.
-- **Neon SSL**: `DATABASE_URL`에 `sslmode=require` 빠지면 연결 실패. 런타임은 `pg` 드라이버 어댑터가 이 문자열을 그대로 사용.
-- **마이그레이션**: 운영은 `prisma migrate dev`가 아니라 **`prisma migrate deploy`**(Start Command에 포함됨). 새 마이그레이션을 만들면 커밋→재배포 시 자동 적용.
-- **빌드 순서**: 항상 `@whenwe/types`를 먼저 빌드(양쪽 다). 안 하면 타입 못 찾음.
-- **시드**: `prisma/seed.ts`는 데모용. 운영에선 실행하지 않음(데모 모임/유저가 필요하면 별도 판단).
+| 설치 중 `prisma generate`가 "Failed to load config file"로 실패 | `apps/api/.env`가 없다. 설치보다 먼저 만든다 |
+| 앱이 `@whenwe/types`의 새 타입을 못 찾음 | 공유 타입을 먼저 빌드한다 |
+| 브라우저에서 CORS 오류 | `CORS_ORIGIN`이 웹 주소와 프로토콜까지 정확히 같은지 확인한다 |
+| `502 Bad Gateway` | Nginx는 켜져 있는데 API가 죽은 상태다. PM2 로그를 확인한다 |
+| 운영 DB에 스키마 변경이 반영되지 않음 | `db:deploy`(`prisma migrate deploy`)를 실행한다. 운영에서 `migrate dev`와 `prisma/seed.ts`는 실행하지 않는다 |
