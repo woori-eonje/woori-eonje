@@ -16,7 +16,7 @@ type Props = {
   deadline: string;
   source: "created" | "dashboard" | "invite";
   organizer?: ReturnType<typeof memberResponse> | null;
-  summary?: ReactNode;
+  renderInvite?: (guestName: string, action: ReactNode) => ReactNode;
   children?: ReactNode;
 };
 
@@ -25,7 +25,7 @@ export function MemberResponse(props: Props) {
   return <ResponseEntry key={`${props.meetingId}:${props.deadline}:${props.inviteUrl}`} {...props} />;
 }
 
-function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, summary, organizer }: Props) {
+function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, renderInvite, organizer }: Props) {
   const router = useRouter();
   const expires = Date.parse(deadline);
   const [expired, setExpired] = useState(() => !canOpenResponse(expires, Date.now()));
@@ -108,18 +108,9 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, summa
   };
   const action = <div style={{ display: "grid", gap: 8, width: "100%" }}>
     {storageError && <p role="alert" className="t-cap">{storageNotice}</p>}
-    <Button block variant={source === "invite" ? "primary" : "secondary"} onClick={enter}>
+    <Button block variant={source === "dashboard" ? "secondary" : "primary"} onClick={enter}>
       {member.label}
     </Button>
   </div>;
-  if (source !== "invite") return action;
-  return <div className="screen">
-    <div className="scroll" style={{ padding: 20 }}>
-      {summary}
-      <p className="t-body2" style={{ overflowWrap: "anywhere", marginTop: 16 }}>
-        {member.participant.guestName}님으로 참여 중이에요.
-      </p>
-    </div>
-    <div className="bottom-bar">{action}</div>
-  </div>;
+  return source === "invite" && renderInvite ? renderInvite(member.participant.guestName, action) : action;
 }

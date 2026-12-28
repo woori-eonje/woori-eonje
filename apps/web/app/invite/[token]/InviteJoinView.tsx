@@ -256,6 +256,11 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       {stamp}
       <h2>{vm.title}</h2>
       <p>{vm.organizerName && `${vm.organizerName}님이 초대했어요`}</p>
+      {isLoggedIn && <>
+        {vm.description && <p>{vm.description}</p>}
+        <p>선택 시간대　{vm.timeWindowLabel}</p>
+        <p>{vm.participantCount}명 중 {vm.respondedCount}명이 응답했어요</p>
+      </>}
       <div>
         {vm.periodLabel} · {vm.durationLabel} <strong>{vm.deadlineLabel} 마감</strong>
       </div>
@@ -492,7 +497,18 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         meetingId={vm.meetingId}
         deadline={vm.responseDeadline}
         inviteUrl={`/invite/${token}`}
-        summary={MeetingInfoCard}
+        renderInvite={(guestName, action) => (
+          <main className={styles.page}>
+            <div className={styles.brand}><Logo /></div>
+            <div className={styles.grid}>
+              {letter}
+              <section className={styles.choices}>
+                <h2 style={{ overflowWrap: "anywhere" }}>{guestName}님으로 참여 중이에요.</h2>
+                {action}
+              </section>
+            </div>
+          </main>
+        )}
       >
         {form}
       </MemberResponse>

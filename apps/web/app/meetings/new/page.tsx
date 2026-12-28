@@ -375,7 +375,7 @@ export default function WizardPage() {
             </div>
             <div className={styles.kinds}>
               <h3>모임 성격 <span className="fg-accent">*</span></h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
                 {[
                   { id: "friend",   title: "친구 모임",  sub: "전시, 모임, 가벼운 약속" },
                   { id: "study",    title: "스터디",     sub: "정기 / 부정기 학습 모임" },
@@ -498,7 +498,7 @@ export default function WizardPage() {
                       )}
                     </div>
                   )}
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div className={styles.deadline}>
                     <label className={styles.label}>
                       응답 수집 마감일 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
@@ -607,8 +607,11 @@ export default function WizardPage() {
       {/* Step 4 — Invite link */}
       {step === 4 && (
         <>
-          <div className={styles.body}>
-            <Section q={STEPS[3].q} helper="링크를 받은 사람은 로그인 없이 바로 참여할 수 있어요.">
+          <div className={styles.created}>
+            <header>
+              <h2>{STEPS[3].q}</h2>
+              <p>초대 링크를 받은 분은 로그인 없이 참여할 수 있어요.</p>
+            </header>
               <div className={styles.envelope}>
                 <div className={styles.letter}>
                   <Stamp category={data.kind} />
@@ -622,9 +625,9 @@ export default function WizardPage() {
                   </dl>
                 </div>
                 <div className={styles.share}>
-              <div style={{
+              <div className={styles.shareLink} style={{
                 background: "var(--color-surface)", border: "1px solid var(--color-line)",
-                borderRadius: 16, padding: "14px 16px",
+                borderRadius: 16,
                 display: "flex", alignItems: "center", gap: 10,
               }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -651,27 +654,20 @@ export default function WizardPage() {
                 </div>
               </div>
 
-              <div style={{
-                background: "var(--color-primary-soft)", borderRadius: 12,
-                padding: "12px 14px", fontSize: 13, lineHeight: 1.6, letterSpacing: "-0.01em",
-                color: "var(--color-primary)",
-              }}>
-                {inviteSharingNotice}
-              </div>
-            </Section>
+            <p className={styles.notice}>{inviteSharingNotice}</p>
 
             {organizerParticipationEnabled && data.joinAsParticipant && meetingId && inviteUrl && (
               <MemberResponse source="created" organizer={organizer} meetingId={meetingId} inviteUrl={inviteUrl} deadline={deadline} />
             )}
 
-          </div>
-          <div className="bottom-bar">
-            <Button block primary disabled={meetingId === null} onClick={() => router.push(meetingHref())}>
+          <div className={styles.destinations}>
+            <Button block variant="ghost" disabled={meetingId === null} onClick={() => router.push(meetingHref())}>
               대시보드로 이동
             </Button>
             <Button block variant="ghost" onClick={() => router.push("/meetings")}>
               내 모임 목록으로
             </Button>
+          </div>
           </div>
         </>
       )}

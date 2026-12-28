@@ -126,17 +126,17 @@
   .invitation, .choices, .guest { border-radius: 30px; overflow: hidden; min-height: 648px; }
   .choices, .guest { background: white; box-shadow: 0 6px 26px #1938330d; }
   .invitation {
-    background: var(--we-color-surface-sky) url("/sky/sky.png") right top 5px / 210px auto no-repeat;
+    background: var(--we-color-surface-sky);
     padding: 40px 7%;
     height: 100%;
   }
-  .invitation::before { display: none; }
-  .invitation h1 { font-size: 31px; }
+  .invitation::before { top: 2px; width: 48%; aspect-ratio: 2; height: auto; background-size: 100% auto; }
+  .invitation h1 { font-size: 31px; position: relative; }
   .envelope { margin-top: 42px; }
   .letter { padding: 20px 23px 55px; }
   .letter dl { gap: 8px; font-size: 16px; }
   .choices { padding: 10%; }
-  .formGrid > aside { display: block; }
+  .formGrid > aside { display: block; min-width: 0; }
   .fields .summary { display: none; }
   .guest header { background: none; padding: 22px 32px 0; font-size: 22px; }
   .fields { padding: 0 9% 16px; }

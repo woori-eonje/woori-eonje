@@ -199,6 +199,7 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
     onRenew({ ...meeting, inviteUrl: url });
   }, false);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const management = useRef<HTMLDetailsElement>(null);
   const handleCopy = async () => {
     if (!meeting?.inviteUrl) return;
     setCopyError(null);
@@ -208,7 +209,11 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopyError("복사하지 못했어요. 위의 링크를 직접 선택해 복사해 주세요.");
+      if (management.current) {
+        management.current.open = true;
+        management.current.querySelector("input[readonly]")?.scrollIntoView({ block: "nearest" });
+      }
+      setCopyError("복사하지 못했어요. 링크 관리에서 주소를 직접 선택해 복사해 주세요.");
     }
   };
 
@@ -256,7 +261,7 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
           )}
           <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />
         </>}
-        <details className="meeting-management">
+        <details ref={management} className="meeting-management">
           <summary>모임 정보 · 링크 관리 · 수정 및 삭제</summary>
           <div>
         <p className="meeting-hero-description" style={{ margin: "8px 0 0", fontSize: 14, color: "var(--color-text-2)", letterSpacing: "-0.01em", lineHeight: 1.5 }}>

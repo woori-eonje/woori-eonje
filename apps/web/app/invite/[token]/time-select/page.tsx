@@ -240,8 +240,18 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       drag.dragging = true;
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    // 빠른 드래그에서 이벤트가 건너뛴 시간까지 연속으로 칠한다.
-    const slots = activeDay.slots.slice(Math.min(index, drag.lastIndex), Math.max(index, drag.lastIndex) + 1);
+    // 오전·오후 구분선이 있어 인덱스만으로는 같은 행/열을 판별할 수 없다.
+    const cells = event.currentTarget.querySelectorAll<HTMLElement>("[data-window-key]");
+    const start = cells[drag.lastIndex];
+    const end = cells[index];
+    if (!start || !end) return;
+    const slots = activeDay.slots.filter((_, i) => {
+      if (i === drag.lastIndex || i === index) return true;
+      if (i < Math.min(index, drag.lastIndex) || i > Math.max(index, drag.lastIndex)) return false;
+      const cell = cells[i];
+      return (start.offsetTop === end.offsetTop && cell.offsetTop === start.offsetTop)
+        || (start.offsetLeft === end.offsetLeft && cell.offsetLeft === start.offsetLeft);
+    });
     drag.lastIndex = index;
     setPicks((prev) => {
       const next = { ...prev };

@@ -167,7 +167,13 @@
 }
 
 @media (min-width: 521px) and (max-width: 819px) {
-  .flight { width: 100%; top: auto; bottom: 23px; max-height: 355px; object-fit: cover; object-position: center 68%; }
+  .flight { top: 207px; mask: url("/sky/mask-flight.svg") center / 100% 100%; }
+  .field {
+    display: block;
+    width: 100%;
+    bottom: calc(40px - 4.68vw);
+    mask: url("/sky/mask-field.svg") center / 100% 100%;
+  }
 }
 
 @media (min-width: 820px) {
