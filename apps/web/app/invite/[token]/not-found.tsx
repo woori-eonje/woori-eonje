@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Mascot } from "@/components/SkyArt";
-import { Logo } from "@/components/primitives";
+import { InviteHeader } from "./InviteHeader";
 
 export default function InvalidInvite() {
   return (
     <main className="screen sky-notice" style={{ padding: 20 }}>
-      <Logo size={24} />
+      <InviteHeader />
       <section className="notice-panel">
         <Mascot pose="lost" />
         <div className="notice-actions">

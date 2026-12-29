@@ -1,6 +1,20 @@
 @import "tailwindcss";
 @import "./sky-tokens.css";
 
+/* 공통 버튼과 화면에서 직접 만든 컨트롤에 같은 커서를 사용한다. */
+@layer base {
+  :where(button, a[href], summary, select, [role="button"], [role="option"],
+         input:is([type="checkbox"], [type="radio"], [type="submit"], [type="button"], [type="reset"]),
+         label:has(input:is([type="checkbox"], [type="radio"]):enabled)):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+}
+
+/* 인라인으로 커서를 지정한 버튼도 비활성 상태가 우선한다. */
+:is(button, select, input, [role="button"], [role="option"], a[href]):is(:disabled, [aria-disabled="true"], [data-disabled]) {
+  cursor: not-allowed !important;
+}
+
 /* 하늘 v1 · shadcn HSL 색상 */
 :root {
   --background:             144 29% 97%;
@@ -213,7 +227,7 @@ h1, h2, h3, p {
   min-height: 78px; padding: 8px 6px; border: 1px solid var(--color-line); border-radius: 10px;
   background: var(--color-surface); color: var(--color-text); font: inherit; text-align: left; cursor: pointer;
 }
-.recommendation-calendar-day:disabled { background: var(--color-bg); color: var(--color-text-muted); cursor: default; }
+.recommendation-calendar-day:disabled { background: var(--color-bg); color: var(--color-text-muted); }
 .recommendation-calendar-day.active {
   border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); background: var(--color-primary-soft);
 }
@@ -377,14 +391,14 @@ h1, h2, h3, p {
   white-space: nowrap;
   text-decoration: none;
 }
-.btn:active { transform: scale(0.97); }
+.btn:not(:disabled):active { transform: scale(0.97); }
 .btn.primary   { transition-property: transform; background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
-.btn.primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+.btn.primary:not(:disabled):hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 .btn.secondary { background: var(--color-primary-soft); color: var(--color-primary); }
 .btn.outline   { background: #fff; color: var(--color-primary); border-color: var(--color-primary); }
 .btn.ghost     { background: transparent; color: var(--color-text); border-color: transparent; }
 .btn.danger    { background: #fff; color: var(--color-error); border-color: #FCA5A5; }
-.btn:disabled  { background: var(--we-color-action-disabled); color: #477b62; cursor: not-allowed; border-color: transparent; pointer-events: none; }
+.btn:disabled  { background: var(--we-color-action-disabled); color: #477b62; border-color: transparent; }
 .btn.block { width: 100%; min-height: 52px; font-size: 16px; }
 
 /* ── Inputs ── */
@@ -709,6 +723,10 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .sky-confirm footer button { background: #edf4f1; padding-inline: 6px; font-size: 15px; }
 .sky-confirm footer button:last-child { background: var(--color-error); color: white; }
 .completion-brand { display: none; }
+@media (max-width: 819px) {
+  .completion-brand:has(a) { display: block; max-width: var(--content-max-width); margin: auto; padding: 12px 20px 4px; background: #d4f5fe; }
+  .completion-brand:has(a) + .sky-result { min-height: calc(100dvh - 60px); }
+}
 .sky-result { text-align: center; }
 .reply-heading, .reply-body { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 22px 18px; min-width: 0; }
 .reply-heading > .topbar { width: 100%; }

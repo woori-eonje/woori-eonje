@@ -4,7 +4,7 @@ import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Mascot } from "@/components/SkyArt";
-import { Logo } from "@/components/primitives";
+import { InviteHeader } from "./InviteHeader";
 import type { InviteVM } from "@/lib/invite";
 
 type Progress = Pick<InviteVM, "organizerName" | "participantCount" | "respondedCount">;
@@ -46,7 +46,7 @@ export function WaitingScreen({ vm }: { vm: InviteVM }) {
   }, [router]);
   return (
     <main className="screen sky-notice">
-      <div style={{ padding: "14px 20px" }}><Logo size={24} /></div>
+      <div style={{ padding: "14px 20px" }}><InviteHeader meetingId={vm.meetingId} /></div>
       <div className="waiting-panel">
         <div className="card tight" style={{ display: "grid", gap: 10 }}>
           <h1 className="t-h2">{vm.title}</h1>
