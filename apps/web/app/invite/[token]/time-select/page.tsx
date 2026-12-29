@@ -1,10 +1,11 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { Fragment, useState, useMemo, useEffect, use, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
 import styles from "./select.module.css";
-import { Logo } from "@/components/primitives";
+import { InviteHeader } from "../InviteHeader";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { CopyScopePicker } from "@/components/time-select/CopyScopePicker";
 import { markSubmission } from "../submission";
@@ -414,15 +415,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     }
   };
 
-  if (loading) {
-    return (
-      <div className="screen white">
-        <div className="scroll center">
-          <p className="t-body2">불러오는 중…</p>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <MeetingLoading fullPage label="시간표를 준비하고 있어요" />;
 
   if ((closed && !submitting) || loadError || !vm) {
     return (
@@ -449,7 +442,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
   return (
     <main className={styles.page}>
-      <div className={styles.brand}><Logo /></div>
+      <div className={styles.brand}><InviteHeader meetingId={vm.meetingId} /></div>
       <div className={styles.layout}>
       <section className={styles.intro}>
         <TopBar title={vm.title} onBack={() => router.back()} />

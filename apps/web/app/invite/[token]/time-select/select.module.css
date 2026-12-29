@@ -1,5 +1,8 @@
 .page { min-height: 100dvh; background: linear-gradient(var(--we-color-surface-sky), var(--color-bg) 300px); }
 .brand { display: none; }
+@media (max-width: 819px) {
+  .brand:has(a) { display: block; max-width: 520px; margin: auto; padding: 12px 20px 0; background: var(--we-color-surface-sky); }
+}
 .layout {
   margin: auto;
   max-width: 520px;

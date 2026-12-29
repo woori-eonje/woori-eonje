@@ -1,5 +1,6 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { Mascot, Stamp } from "@/components/SkyArt";
 
 import { use, useEffect, useState } from "react";
@@ -101,7 +102,7 @@ function Detail({ mid }: { mid: number }) {
             <Mascot pose="lost" />
             <p className="t-body2">{error}</p>
             <Button primary block onClick={() => { setError(null); setAttempt(n => n + 1); }}>다시 시도</Button>
-          </div> : !answer ? <p role="status">불러오는 중…</p> : (
+          </div> : !answer ? <MeetingLoading label="내 응답을 확인하고 있어요" /> : (
             <section className="card personal-vote">
               <h2 className="t-h3" style={{ overflowWrap: "anywhere" }}>내 응답 · {answer.mine.guestName}</h2>
               {!Object.keys(answer.mine.picks).length && <p className="t-body2">아직 제출한 응답이 없어요.</p>}

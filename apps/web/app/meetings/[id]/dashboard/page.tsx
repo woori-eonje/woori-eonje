@@ -1,5 +1,6 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { Mascot } from "@/components/SkyArt";
 
 import { MemberResponse } from "@/components/meeting/MemberResponse";
@@ -1295,7 +1296,7 @@ function Dashboard({ mid, tab, setTab }: {
   };
 
   if (!meeting && !meetingError) {
-    return <main className="screen white"><p role="status" style={{ margin: "auto" }}>모임을 불러오는 중…</p></main>;
+    return <MeetingLoading fullPage label="모임을 불러오고 있어요" />;
   }
 
   return (

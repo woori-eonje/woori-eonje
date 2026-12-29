@@ -1,5 +1,6 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { Mascot } from "@/components/SkyArt";
 import { ParticipantName } from "@/components/meeting/ParticipantName";
 
@@ -126,7 +127,7 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
               <p className="t-body2" style={{ marginBottom: 12 }}>{error}</p>
               <Button onClick={() => { setError(null); fetchConfirmedData(); }}>다시 시도</Button>
             </div>
-          ) : <p role="status">일정을 확인하고 있어요.</p>}
+          ) : <MeetingLoading label="일정을 확인하고 있어요" />}
         </div>
       </main>
     );

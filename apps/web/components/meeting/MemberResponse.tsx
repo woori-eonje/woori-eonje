@@ -1,12 +1,12 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useInviteDeadline } from "@/app/invite/[token]/useInviteDeadline";
 import { Button } from "@/components/primitives";
 import { ApiError, getToken, storageNotice } from "@/lib/api";
 import { fetchMemberAvailability } from "@/lib/availability";
-import { listMeetings } from "@/lib/meetings";
 import { canOpenResponse, memberResponse, responsePath } from "@/lib/organizerParticipation";
 import { saveParticipant } from "@/lib/participant";
 import { onResume } from "@/lib/resume";
@@ -17,7 +17,8 @@ type Props = {
   deadline: string;
   source: "created" | "dashboard" | "invite";
   organizer?: ReturnType<typeof memberResponse> | null;
-  renderInvite?: (guestName: string, action: ReactNode, isOwner: boolean, responded: boolean) => ReactNode;
+  renderStatus?: (content: ReactNode) => ReactNode;
+  renderInvite?: (guestName: string, action: ReactNode, responded: boolean) => ReactNode;
   children?: ReactNode;
 };
 
@@ -26,12 +27,11 @@ export function MemberResponse(props: Props) {
   return <ResponseEntry key={`${props.meetingId}:${props.deadline}:${props.inviteUrl}`} {...props} />;
 }
 
-function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, renderInvite, organizer }: Props) {
+function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, renderInvite, renderStatus, organizer }: Props) {
   const router = useRouter();
   const expires = Date.parse(deadline);
   const [expired, setExpired] = useState(() => !canOpenResponse(expires, Date.now()));
   const [inviteMember, setMember] = useState<ReturnType<typeof memberResponse> | null>();
-  const [isOwner, setIsOwner] = useState(false);
   const member = source === "invite" ? inviteMember : organizer;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -58,11 +58,6 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, rende
         const mine = memberResponse(await fetchMemberAvailability(meetingId));
         if (current !== request || !checkAccount()) return;
         setMember(mine);
-        // 공개 초대 정보에는 모임장 ID가 없다. 닉네임은 권한 판별에 사용하지 않는다.
-        void listMeetings().then(meetings => {
-          if (current !== request || !checkAccount()) return;
-          setIsOwner(meetings.some(m => m.meetingId === meetingId && m.role === "ORGANIZER"));
-        }).catch(() => { /* 목록 조회가 실패해도 본인 응답을 열 수 있다. */ });
         setFailed(false);
       } catch (e) {
         // 로그인 만료 시 공통 클라이언트의 로그인 리다이렉트를 방해하지 않는다.
@@ -94,12 +89,16 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, rende
   if (!member && source === "dashboard") return null;
   if (!path) return <p role="alert" className="t-body2">초대 링크를 확인해 주세요.</p>;
   if (failed) {
-    return <div className="card tight" role="alert">
+    const alert = <div className="card tight" role="alert">
       <p className="t-body2">내 참여 정보를 확인하지 못했어요.</p>
       <Button size="sm" outline onClick={() => setAttempt(n => n + 1)}>다시 확인</Button>
     </div>;
+    return renderStatus ? renderStatus(alert) : alert;
   }
-  if (member === undefined) return <p role="status" className="t-cap">내 참여 정보를 확인하고 있어요.</p>;
+  if (member === undefined) {
+    const loading = <MeetingLoading label="참여 정보를 확인하고 있어요" />;
+    return renderStatus ? renderStatus(loading) : loading;
+  }
   if (member === null) return children ?? null;
 
   const enter = () => {
@@ -119,5 +118,5 @@ function ResponseEntry({ meetingId, inviteUrl, deadline, source, children, rende
       {member.label}
     </Button>
   </div>;
-  return source === "invite" && renderInvite ? renderInvite(member.participant.guestName, action, isOwner, member.responded) : action;
+  return source === "invite" && renderInvite ? renderInvite(member.participant.guestName, action, member.responded) : action;
 }
