@@ -71,6 +71,11 @@
   border-top: 0;
   padding: 10px 0 max(24px, env(safe-area-inset-bottom));
 }
+.sheet :is(input, button, textarea, select, [tabindex]) { scroll-margin-block: 16px 132px; }
+.sheet:has(:is(.info, .body, .duration) :focus-visible) :global(.bottom-bar) { position: static; }
+@media (max-height: 600px) {
+  .sheet :global(.bottom-bar) { position: static; }
+}
 .sheet :global(.bottom-bar) button { height: 56px; font-size: 18px; font-weight: 800; }
 .envelope {
   background: url("/sky/share-back.svg") center / 100% 100% no-repeat;

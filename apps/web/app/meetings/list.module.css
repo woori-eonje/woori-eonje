@@ -44,6 +44,19 @@
 .empty p { font-size: 15px; font-weight: 600; color: var(--color-text-2); max-width: 235px; text-wrap: balance; margin: auto; }
 .action { position: sticky; bottom: 0; margin-top: auto; padding: 12px 22px max(26px, env(safe-area-inset-bottom)); background: var(--color-bg); }
 .action a { width: 100%; min-height: 58px; font-size: 18px; }
+@media (max-width: 819px) {
+  .items :is(a, button) { scroll-margin-block: 140px 112px; }
+  .list:has(.items :focus-visible) :is(.filters, .action) { position: relative; }
+}
+@media (max-width: 819px) and (max-height: 700px) {
+  .empty { --rest-size: clamp(72px, 100dvh - 480px, 144px); padding: 0; }
+  .empty h2 { margin-top: 0; font-size: 18px; text-wrap: balance; }
+  .empty p { font-size: 14px; }
+  .list:has(.empty) .action { position: static; }
+}
+@media (max-width: 819px) and (max-height: 520px) {
+  .filters, .action { position: relative; }
+}
 @media (min-width: 820px) {
   .list {
     max-width: 980px;

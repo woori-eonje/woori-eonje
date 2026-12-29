@@ -64,6 +64,28 @@
 .compact h1 + p { font-size: 14px; margin-bottom: 3px; }
 
 .sky p { display: none; }
+.panel a, .panel button[type=button] { min-height: 44px; }
+.panel a { display: inline-flex; align-items: center; justify-content: center; }
+@media (min-width: 481px) and (max-width: 819px) {
+  .page:global(.screen) { max-width: none; }
+  .sky { overflow: hidden; padding-inline: max(23px, (100% - 434px) / 2); }
+  .sky > img:first-child {
+    width: 480px;
+    left: 50%;
+    transform: translateX(-50%);
+    mask: url("/sky/mask-flight.svg") center / 100% 100% no-repeat;
+  }
+  .sky::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 -6vw;
+    aspect-ratio: 3 / 2;
+    background: url("/sky/sky.png") center / cover;
+    mask: url("/sky/mask-field.svg") center / 100% 100% no-repeat;
+    z-index: -1;
+  }
+  .panel { padding-inline: max(23px, (100% - 434px) / 2); }
+}
 @media (min-width: 820px) {
   .logo { width: 144px; }
   .page {
