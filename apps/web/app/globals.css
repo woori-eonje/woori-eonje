@@ -709,6 +709,10 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .sky-confirm footer button { background: #edf4f1; padding-inline: 6px; font-size: 15px; }
 .sky-confirm footer button:last-child { background: var(--color-error); color: white; }
 .completion-brand { display: none; }
+@media (max-width: 819px) {
+  .completion-brand:has(a) { display: block; max-width: var(--content-max-width); margin: auto; padding: 12px 20px 4px; background: #d4f5fe; }
+  .completion-brand:has(a) + .sky-result { min-height: calc(100dvh - 60px); }
+}
 .sky-result { text-align: center; }
 .reply-heading, .reply-body { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 22px 18px; min-width: 0; }
 .reply-heading > .topbar { width: 100%; }

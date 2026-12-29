@@ -1,11 +1,13 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { Mascot } from "@/components/SkyArt";
 
 import { onResume } from "@/lib/resume";
 import { useRef, use, useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { TopBar, Button, Logo } from "@/components/primitives";
+import { TopBar, Button } from "@/components/primitives";
+import { InviteHeader } from "../InviteHeader";
 import { fetchInvite, toInviteVM, type InviteVM } from "@/lib/invite";
 import { restoreStoredParticipant, type StoredParticipant } from "@/lib/participant";
 import { useInviteDeadline } from "../useInviteDeadline";
@@ -98,6 +100,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
   }
 
   const answered = summary.ok + summary.m + summary.x;
+  if (!vm && !loadError) return <MeetingLoading fullPage label="내 응답을 확인하고 있어요" />;
   if (loadError || !vm || !respondent || answered === 0) {
     return (
       <div className="screen white">
@@ -108,7 +111,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
               <Button onClick={() => { setLoadError(null); fetchSummary(); }}>다시 시도</Button>
             </>
           ) : (
-            <p className="t-body2">{vm ? "아직 제출한 응답이 없어요." : "응답을 확인하고 있어요…"}</p>
+            <p className="t-body2">아직 제출한 응답이 없어요.</p>
           )}
           <Button variant="ghost" onClick={() => router.replace(`/invite/${token}`)}>모임 정보 다시 보기</Button>
         </div>
@@ -118,7 +121,7 @@ export default function SubmittedPage({ params }: { params: Promise<{ token: str
 
   return (
     <main className="sky-completion">
-      <div className="completion-brand"><Logo /></div>
+      <div className="completion-brand"><InviteHeader meetingId={vm.meetingId} /></div>
       <div className="screen sky-result">
       <section className="reply-heading">
         <TopBar title={vm.title} />

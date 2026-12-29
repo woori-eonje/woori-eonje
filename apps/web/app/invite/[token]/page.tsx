@@ -5,7 +5,7 @@ import { Mascot } from "@/components/SkyArt";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
 import { notFound } from "next/navigation";
-import { Logo } from "@/components/primitives";
+import { InviteHeader } from "./InviteHeader";
 import { ApiError } from "@/lib/api";
 import { fetchInvite, toInviteVM } from "@/lib/invite";
 import type { InvitePublic } from "@whenwe/types";
@@ -16,8 +16,8 @@ import { InviteJoinView } from "./InviteJoinView";
 function InfoScreen({ title, body }: { title: string; body: string }) {
   return (
     <div className="screen sky-notice">
-      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center" }}>
-        <Logo size={24} />
+      <div style={{ padding: "14px 20px" }}>
+        <InviteHeader />
       </div>
       <section className="notice-panel">
         <Mascot pose={title.includes("마감") ? "rest" : "lost"} />
@@ -49,8 +49,8 @@ function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
   return (
     <main className="sky-completion">
       <div className={`screen sky-confirmed public-result${dto.status === "CLOSED" ? " past" : ""}`}>
-      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center" }}>
-        <Logo size={24} />
+      <div style={{ padding: "14px 20px" }}>
+        <InviteHeader meetingId={dto.meetingId} />
       </div>
       <div className="scroll" style={{ padding: "24px 20px", display: "flex", flexDirection: "column", gap: 16 }}>
         <h1>{dto.status === "CLOSED" ? <><Mascot pose="rest" />종료된 모임이에요</> : "모임 일정이 확정됐어요!"}</h1>

@@ -1,5 +1,6 @@
 "use client";
 
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { onResume } from "@/lib/resume";
 import { Suspense, useState, useEffect } from "react";
 import Link from "next/link";
@@ -89,7 +90,7 @@ function EmptyMeetings({ tab, role }: { tab: TabKey; role: RoleKey }) {
 
 export default function MyMeetingsPage() {
   return (
-    <Suspense fallback={<p role="status">모임을 불러오는 중…</p>}>
+    <Suspense fallback={<MeetingLoading fullPage label="내 모임을 불러오고 있어요" />}>
       <MeetingList />
     </Suspense>
   );
@@ -98,11 +99,10 @@ export default function MyMeetingsPage() {
 function MeetingList() {
   const router = useRouter();
   const query = useSearchParams();
-  const roleTab: RoleKey = query.get("role") === "participant" ? "PARTICIPANT" : "ORGANIZER";
-  const tab = TABS.find((t) => t.key === query.get("tab"))?.key ?? "active";
   const [attempt, setAttempt] = useState(0);
   function select(role: RoleKey, status: TabKey) {
     const params = new URLSearchParams(query);
+    params.delete("from");
     params.set("role", role.toLowerCase());
     params.set("tab", status);
     window.history.replaceState(null, "", "/meetings?" + params);
@@ -168,18 +168,21 @@ function MeetingList() {
   // 어느 상태 버킷에도 속하지 않는 status(예: 미사용 DRAFT, 향후 추가 enum)는
   // '진행 중' 탭으로 흡수해 목록에서 조용히 사라지지 않게 한다.
   const KNOWN_STATUSES = new Set(Object.values(FILTER).flat());
-  const filtered = meetings
-    .map(
-      (m): Meeting =>
-        m.status === "COLLECTING" && Date.parse(m.responseDeadline ?? "") <= now
-          ? { ...m, status: "READY_TO_CONFIRM" }
-          : m,
-    )
-    .filter((m) => {
-      if ((m.role ?? "ORGANIZER") !== roleTab) return false;
-      if (FILTER[tab].includes(m.status)) return true;
-      return tab === "active" && !KNOWN_STATUSES.has(m.status);
-    });
+  const currentMeetings = meetings.map((m): Meeting =>
+    m.status === "COLLECTING" && Date.parse(m.responseDeadline ?? "") <= now
+      ? { ...m, status: "READY_TO_CONFIRM" }
+      : m,
+  );
+  // 초대 링크에서 돌아왔다면 내 목록에 있는 모임의 역할과 마감 상태로 탭을 찾는다.
+  const from = query.get("from");
+  const invited = currentMeetings.find((m) => m.id === from);
+  const roleTab = invited?.role ?? (query.get("role") === "participant" ? "PARTICIPANT" : "ORGANIZER");
+  const tab = TABS.find((t) => invited ? FILTER[t.key].includes(invited.status) : t.key === query.get("tab"))?.key ?? "active";
+  const filtered = currentMeetings.filter((m) => {
+    if ((m.role ?? "ORGANIZER") !== roleTab) return false;
+    if (FILTER[tab].includes(m.status)) return true;
+    return tab === "active" && !KNOWN_STATUSES.has(m.status);
+  });
 
   return (
     <main className={styles.list}>

@@ -34,7 +34,7 @@
 .wave img:nth-child(3) { right: 0; top: 68px; }
 
 .wait, .lost { position: relative; margin-inline: auto; overflow: hidden; mix-blend-mode: multiply; }
-.wait { width: 164px; height: 164px; }
+.wait { width: var(--wait-size, 164px); aspect-ratio: 1; }
 .lost { width: 196px; height: 196px; }
 .wait img, .lost img { position: absolute; max-width: none; width: 300%; height: auto; }
 .wait img { left: -100%; top: 0; }

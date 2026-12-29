@@ -1,12 +1,16 @@
 "use client";
 
+import { listMeetings } from "@/lib/meetings";
 import { MemberResponse } from "@/components/meeting/MemberResponse";
 import { takeGuestNotice } from "./submission";
 import { organizerParticipationEnabled } from "@/lib/organizerParticipation";
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Logo } from "@/components/primitives";
+import Link from "next/link";
+import { Button } from "@/components/primitives";
+import { InviteHeader } from "./InviteHeader";
+import { MeetingLoading } from "@/components/meeting/MeetingLoading";
 import { Stamp } from "@/components/SkyArt";
 import styles from "./invite.module.css";
 import { ChevronRight } from "@/components/icons";
@@ -41,6 +45,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     router.refresh();
   });
 
+  const [isOwner, setIsOwner] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [saved, setSaved] = useState<StoredParticipant | null>(null);
   const [checking, setChecking] = useState(true);
@@ -118,6 +123,12 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       // 회원은 등록 API가 현재 계정의 기존 참여자를 찾아 돌려준다.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsLoggedIn(true);
+      // 참여하지 않은 모임장도 관리할 수 있다. 닉네임이 아닌 내 목록의 역할만 사용한다.
+      void listMeetings().then((meetings) => {
+        if (active && getToken() === initialAuth) {
+          setIsOwner(meetings.some((m) => m.meetingId === vm.meetingId && m.role === "ORGANIZER"));
+        }
+      }).catch(() => { /* 목록 조회 실패 시에도 응답은 계속할 수 있다. */ });
       getMe()
         .then((user) => {
           if (active) setName(user.nickname);
@@ -214,10 +225,13 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       category={vm.categoryLabel === "스터디" ? "study" : vm.categoryLabel === "비즈니스" ? "business" : "friend"}
     />
   );
-  const invitation = (isOwner = false) => (
+  const manageLink = isOwner && (
+    <Link className={styles.manage} href={`/meetings/${vm.meetingId}/dashboard`}>모임 관리하기</Link>
+  );
+  const invitation = (pending = false) => (
     <div className={styles.invitation}>
       <h1>
-        {isOwner ? <>내가 만든<br />모임이에요</> : vm.organizerName ? (
+        {isOwner ? <>내가 만든<br />모임이에요</> : pending ? <>모임<br />초대장이에요</> : vm.organizerName ? (
           <>
             <b>{vm.organizerName}</b>님이
             <br /> 초대했어요!
@@ -254,11 +268,28 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
       </div>
     </div>
   );
+  const inviteStatus = (content: React.ReactNode) => (
+    <main className={styles.page}>
+      <div className={styles.brand}><InviteHeader meetingId={vm.meetingId} /></div>
+      <div className={styles.grid}>
+        {invitation(true)}
+        <section className={styles.choices}>
+          {content}
+          {manageLink}
+        </section>
+      </div>
+    </main>
+  );
+
+  if (checking && !isLoggedIn) {
+    return inviteStatus(<MeetingLoading label="참여 정보를 확인하고 있어요" />);
+  }
+
   const MeetingInfoCard = (
     <section className={styles.summary}>
       {stamp}
       <h2>{vm.title}</h2>
-      <p>{vm.organizerName && `${vm.organizerName}님이 초대했어요`}</p>
+      <p>{isOwner ? "내가 만든 모임이에요" : vm.organizerName && `${vm.organizerName}님이 초대했어요`}</p>
       {isLoggedIn && <>
         {vm.description && <p>{vm.description}</p>}
         <p>선택 시간대　{vm.timeWindowLabel}</p>
@@ -275,7 +306,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     const form = (
       <main className={styles.page}>
         <div className={styles.brand}>
-          <Logo />
+          <InviteHeader meetingId={vm.meetingId} />
         </div>
         <div className={styles.formGrid}>
           <section className={styles.guest}>
@@ -468,6 +499,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
                     ? "기존 응답 불러오기"
                     : "참여 시작"}
               </Button>
+              {manageLink}
               {!isLoggedIn && (
             <button
               type="button" disabled={submitting}
@@ -507,16 +539,21 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
         meetingId={vm.meetingId}
         deadline={vm.responseDeadline}
         inviteUrl={`/invite/${token}`}
-        renderInvite={(guestName, action, isOwner, responded) => (
+        renderStatus={inviteStatus}
+        renderInvite={(guestName, action, responded) => (
           <main className={styles.page}>
-            <div className={styles.brand}><Logo /></div>
+            <div className={styles.brand}><InviteHeader meetingId={vm.meetingId} /></div>
             <div className={styles.grid}>
-              {invitation(isOwner)}
+              {invitation()}
               <section className={styles.choices + " " + styles.reentry}>
                 {isOwner && <span className="pill ok">모임장</span>}
-                <h2 style={{ overflowWrap: "anywhere" }}>{guestName}님으로 참여 중이에요</h2>
-                <p className="t-body2">{responded ? "응답을 제출했어요. 마감 전까지 내 응답을 수정할 수 있어요." : "아직 응답을 제출하지 않았어요. 참여할 수 있는 시간을 선택해 주세요."}</p>
+                <h2>{guestName}님으로 참여 중이에요</h2>
+                <p className="t-body2">
+                  {responded ? <>응답을 제출했어요.<br />마감 전까지 내 응답을 수정할 수 있어요.</>
+                    : <>아직 응답을 제출하지 않았어요.<br />참여할 수 있는 시간을 선택해 주세요.</>}
+                </p>
                 {action}
+                {manageLink}
               </section>
             </div>
           </main>
@@ -531,18 +568,13 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
   return (
     <main className={styles.page}>
       <div className={styles.brand}>
-        <Logo />
+        <InviteHeader meetingId={vm.meetingId} />
       </div>
       <div className={styles.grid}>
         {invitation()}
         <section className={saved ? styles.choices + " " + styles.resume : styles.choices}>
           {!saved && !forgotten && <h2>어떻게 참여할까요?</h2>}
           {forgotten && <p role="status" className={styles.notice}>이 기기에서 참여 정보를 지웠어요. 제출한 응답은 그대로 남아 있어요.</p>}
-          {checking && (
-            <p className="t-cap" role="status">
-              이 기기의 참여 정보를 확인하고 있어요.
-            </p>
-          )}
           {restoreError && (
             <p className="t-body2" role="alert">
               이전 참여 정보를 확인하지 못했어요.{" "}
@@ -556,7 +588,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
               {sessionNotice}
             </p>
           )}
-          {saved && !checking && (
+          {saved && (
             <div className="card tight" style={{ display: "grid", gap: 12 }}>
               <strong>{saved.guestName}님으로 참여 중이에요</strong>
               <p className="t-body2">마감 전까지 내 응답을 수정할 수 있어요.</p>
@@ -589,7 +621,6 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
             <ChevronRight size={18} color="white" />
           </button>
           <button
-            disabled={checking}
             className={styles.enter}
             onClick={() => {
               setGuestMode("register");
