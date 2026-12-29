@@ -1,5 +1,6 @@
 "use client";
 
+import { Mascot } from "@/components/SkyArt";
 import { ParticipantName } from "@/components/meeting/ParticipantName";
 
 import { MeetingShare } from "@/components/meeting/MeetingShare";
@@ -153,7 +154,12 @@ export default function ConfirmedPage({ params }: { params: Promise<{ id: string
 
         {actionError && <p role="alert" className="t-cap" style={{ color: "var(--color-error)" }}>{actionError}</p>}
 
-        <h1>{meeting.status === "CLOSED" ? meeting.title : "모임 일정이 확정됐어요!"}</h1>
+        {meeting.status === "CLOSED" ? (
+          <div className="closed-heading">
+            <h1>{meeting.title}</h1>
+            <Mascot pose="rest" />
+          </div>
+        ) : <h1>모임 일정이 확정됐어요!</h1>}
         <div className="card schedule-ticket">
           {meeting.confirmedStartAt && (
             <span className="date-leaf" aria-hidden="true">

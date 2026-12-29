@@ -70,6 +70,10 @@
 }
 
 :root {
+  /* 작은 헤더에는 언덕이 시작되기 전까지 하늘과 언제비만 표시한다. */
+  --sky-header-art: linear-gradient(transparent 69px, var(--we-color-surface-sky) 76px),
+                    var(--we-color-surface-sky) url("/sky/sky.png") right top / 150px auto no-repeat;
+
   --color-primary:        var(--we-color-action-primary);
   --color-primary-hover:  var(--we-color-action-strong);
   --color-primary-press:  #0F5E3E;
@@ -374,7 +378,7 @@ h1, h2, h3, p {
   text-decoration: none;
 }
 .btn:active { transform: scale(0.97); }
-.btn.primary   { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+.btn.primary   { transition-property: transform; background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
 .btn.primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 .btn.secondary { background: var(--color-primary-soft); color: var(--color-primary); }
 .btn.outline   { background: #fff; color: var(--color-primary); border-color: var(--color-primary); }
@@ -605,12 +609,22 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .sky-notice > section h1 { font-size: 26px; margin: 12px 0; }
 .sky-notice > section p { color: var(--color-text-2); margin-bottom: 32px; }
 .sky-notice .btn { margin-top: 12px; }
-.sky-confirmed { background: var(--color-bg) url("/sky/confirmed.png") center top / 100% auto no-repeat; }
+.public-result:not(.past), .owner-result:not(.past) .owner-time { position: relative; isolation: isolate; }
+.public-result:not(.past)::before, .owner-result:not(.past) .owner-time::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  pointer-events: none;
+  aspect-ratio: 780 / 688;
+  background: url("/sky/confirmed.png") top center / 100% auto no-repeat;
+  mask-image: linear-gradient(black 58%, transparent);
+}
 .sky-confirmed > .topbar, .sky-detail > .topbar { background: none; border: none; position: static; }
-.sky-confirmed h1 { font-size: 25px; text-align: center; font-weight: 800; margin-top: min(30vw, 148px); letter-spacing: -.04em; }
+.sky-confirmed h1 { font-size: 25px; text-align: center; font-weight: 800; margin-top: calc(50% - 50px); letter-spacing: -.04em; }
 .sky-confirmed .bottom-bar { position: static; background: none; border: none; box-shadow: none; }
 .sky-detail { background: var(--we-color-surface-sky); }
-.sky-detail > .topbar { min-height: 82px; padding: 0 0 16px 12px; gap: 4px; background: url("/sky/sky.png") right -5px top -4px / 155px auto no-repeat; }
+.sky-detail > .topbar { min-height: 82px; padding: 0 0 16px 12px; gap: 4px; background: var(--sky-header-art); }
 .sky-detail .topbar .title { text-align: left; font-size: 20px; }
 .sky-detail > .scroll { border-radius: 28px 28px 0 0; background: white; }
 .settings section:not(:last-child) { border: 0; padding: 0; }
@@ -632,8 +646,9 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .meeting-hero::before {
   content: "";
   position: absolute;
-  right: 0; top: 0;
+  right: 0; top: 14px;
   width: 146px; height: 76px;
+  pointer-events: none;
   background: url("/sky/sky.png") top right / 100% auto no-repeat;
   mask: linear-gradient(black 82%, transparent);
 }
@@ -715,7 +730,6 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .share-options { display: flex; gap: 8px; }
 .share-options button { flex: 1; font-size: 14px; padding-inline: 6px; }
 .sky-completion .sky-confirmed { max-width: 520px; margin: auto; overflow-wrap: anywhere; }
-.owner-time { background: url("/sky/confirmed.png") top center / 100% auto no-repeat; }
 .owner-time .topbar { position: static; background: none; border: none; }
 .owner-ticket, .owner-details { display: grid; gap: 14px; padding: 16px 20px; }
 .owner-ticket > .card { border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding: 18px 22px; }
@@ -724,8 +738,10 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .owner-details .bottom-bar { padding-inline: 0; }
 .download-time { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700; margin-top: -14px; background: var(--we-color-surface-mint); color: var(--color-primary); border-radius: 0 0 18px 18px; min-height: 44px; cursor: pointer; }
 .sky-confirmed.past, .sky-confirmed.owner-result { background: var(--color-bg); }
-.past .owner-time { background: var(--we-color-surface-sky) url("/sky/sky.png") top right / 160px auto no-repeat; border-radius: 0 0 26px 26px; margin-bottom: 14px; }
-.past .owner-ticket h1 { text-align: left; margin: 0; padding-right: 92px; }
+.past .owner-time { background: linear-gradient(var(--we-color-surface-sky), var(--color-bg) 95%); }
+.past .owner-ticket { padding-top: 0; }
+.closed-heading { --rest-size: 94px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.closed-heading h1 { text-align: left; margin: 0; }
 .public-schedule { border-radius: 22px; overflow: hidden; background: white; }
 .public-schedule .invite-time { text-align: center; border: none !important; border-radius: 0 !important; background: var(--we-color-surface-letter) !important; }
 .response-error, .sky-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 30px 20px; }
@@ -774,7 +790,10 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .rank-table > * > :nth-child(2) { text-align: left; }
 .rank-heading { padding: 10px 3px; color: var(--color-text-2); font-size: 12px; }
 .rank-table button { cursor: pointer; color: inherit; padding: 9px 3px; font-size: 14px; font-weight: 700; border-top: 1px solid var(--color-line); min-height: 54px; }
-.rank-table button[aria-pressed=true] { background: var(--we-color-surface-mint); border-radius: 12px; box-shadow: inset 3px 0 var(--color-primary); }
+.rank-table button[aria-pressed=true] { background: var(--we-color-surface-mint); border-radius: 12px; border-top-color: transparent; }
+.rank-table button[aria-pressed=true] + button { border-top-color: transparent; }
+.rank-table button[aria-pressed=true] > b:first-child { background: var(--color-primary); color: white; }
+.rank-table button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .rank-table button small { display: block; font-size: 11px; font-weight: 500; color: var(--color-text-2); }
 .rank-table button b { justify-self: center; padding: 4px; font-size: 13px; border-radius: 9px; min-width: 26px; background: var(--we-color-surface-neutral); }
 .rank-table button b:nth-child(3) { background: var(--we-color-vote-yes); color: var(--color-primary); }
@@ -807,10 +826,18 @@ progress::-moz-progress-bar { background: var(--color-primary); }
   .sky-completion .sky-confirmed { max-width: 1000px; width: 92%; background: none; overflow: visible; box-shadow: none; }
   .owner-result { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; align-items: start; }
   .owner-time, .owner-details { border-radius: 26px; overflow: hidden; background-color: white; padding: 18px; box-shadow: 0 6px 24px #1938330a; }
-  .past .owner-time { border-radius: 26px; min-height: 400px; }
-  .owner-time h1 { margin-top: 130px; }
+  .past .owner-time { background: white; min-height: 400px; }
+  .closed-heading { --rest-size: 118px; }
   .public-result > .scroll { display: grid !important; grid-template-columns: 1fr 1fr; align-items: stretch; margin-top: 44px; }
-  .public-result h1 { background: white url("/sky/confirmed.png") center top / 100% auto no-repeat; margin: 0; padding: 230px 12px 50px; border-radius: 22px; }
+  .public-result:not(.past)::before { display: none; }
+  .public-result h1 {
+    /* 확정 일러스트의 위·아래 하늘색을 카드 끝까지 이어 준다. */
+    background: url("/sky/confirmed.png") center 80px / 100% auto no-repeat,
+                linear-gradient(var(--we-color-surface-sky) 80px, #ddf7fa 340px);
+    margin: 0;
+    padding: clamp(270px, 26vw, 330px) 12px 50px;
+    border-radius: 22px;
+  }
   .sky-detail { width: 92%; max-width: 1000px; }
   .participant-detail { grid-template-columns: 1fr 1fr; align-items: start; }
   .participant-detail .response-error { grid-column: 2; grid-row: 1/4; }

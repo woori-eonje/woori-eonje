@@ -20,9 +20,9 @@
 .case { --paper: #dceeff; }
 .wave, .rest { position: relative; margin-inline: auto; mix-blend-mode: multiply; }
 .wave { width: 200px; height: 143px; overflow: hidden; }
-.rest { width: 172px; height: 172px; overflow: hidden; }
+.rest { width: var(--rest-size, 172px); aspect-ratio: 1; overflow: hidden; }
 .wave img, .rest img { position: absolute; max-width: none; }
-.rest img { width: 516px; height: 344px; top: -172px; left: -172px; }
+.rest img { width: 300%; height: 200%; top: -100%; left: -100%; }
 .wave img:first-child {
   width: 504px;
   height: 336px;
