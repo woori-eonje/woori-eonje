@@ -145,6 +145,10 @@ export async function fetchSlotWindows(
   return groupWindowsByDay(res.windows);
 }
 
+export function fetchMemberAvailability(meetingId: number) {
+  return authGet<MyAvailability>(`/api/meetings/${meetingId}/availability/me`);
+}
+
 /**
  * 내 기존 응답을 화면 picks 로. editToken 이 있으면 비회원(헤더), null 이면 회원(JWT).
  */
@@ -158,7 +162,7 @@ export async function fetchMyPicks(
     ? await guestRequest(apiGet<MyAvailability>(path, {
         "X-Participant-Edit-Token": editToken,
       }), meetingId, editToken, participantId)
-    : await authGet<MyAvailability>(path);
+    : await fetchMemberAvailability(meetingId);
   if (participantId !== undefined && me.participantId !== participantId) {
     throw new ApiError("PARTICIPANT_EDIT_TOKEN_INVALID", "참여 정보가 바뀌었어요. 초대 링크에서 다시 참여해 주세요.", 401);
   }

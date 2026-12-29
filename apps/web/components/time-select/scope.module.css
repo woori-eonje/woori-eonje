@@ -1,0 +1,6 @@
+.scope { position: relative; min-width: 0; }
+.scope button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 8px 12px; font: inherit; font-size: 14px; border-radius: 10px; cursor: pointer; }
+.scope > button { border: 1px solid var(--color-line); background: white; }
+.scope > button[aria-expanded=true] { border-color: var(--color-primary); color: var(--color-primary); }
+.scope > div { position: absolute; z-index: 5; width: 100%; padding: 5px; background: white; box-shadow: 0 6px 24px #19383326; border-radius: 12px; top: calc(100% + 4px); }
+.scope button:hover, .scope button[aria-pressed=true] { color: var(--color-primary); background: var(--we-color-surface-mint); }

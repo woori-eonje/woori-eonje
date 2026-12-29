@@ -1,8 +1,12 @@
 "use client";
 
-import { useState, useMemo, useEffect, use, useCallback, useRef } from "react";
+import { Fragment, useState, useMemo, useEffect, use, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import styles from "./select.module.css";
+import { Logo } from "@/components/primitives";
+import { ConfirmAction } from "@/components/ConfirmAction";
+import { CopyScopePicker } from "@/components/time-select/CopyScopePicker";
 import { markSubmission } from "../submission";
 import { useInviteDeadline } from "../useInviteDeadline";
 import { useParticipantGuard } from "@/components/time-select/useParticipantGuard";
@@ -44,6 +48,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   const [days, setDays] = useState<DayGroup[]>([]);
   const [activeDate, setActiveDate] = useState<string>("");
   const [mode, setMode] = useState<SlotState>("available");
+  const [pending, setPending] = useState<{ next: Picks; changed: number; removed: number; reset?: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ selection: Picks; message: string } | null>(null);
   const [copyScope, setCopyScope] = useState<CopyScope>("copy-all");
   const [picks, setPicks] = useState<Record<number, SlotState>>({});
   const [overwrite, setOverwrite] = useState(false);
@@ -77,6 +83,8 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   }, [channelName]);
 
   const load = useCallback(async (discardDraft = false) => {
+    setPending(null);
+    setFeedback(null);
     setLoading(true);
     setLoadError(null);
     setSubmitError(null);
@@ -238,8 +246,18 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
       drag.dragging = true;
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    // 빠른 드래그에서 이벤트가 건너뛴 시간까지 연속으로 칠한다.
-    const slots = activeDay.slots.slice(Math.min(index, drag.lastIndex), Math.max(index, drag.lastIndex) + 1);
+    // 오전·오후 구분선이 있어 인덱스만으로는 같은 행/열을 판별할 수 없다.
+    const cells = event.currentTarget.querySelectorAll<HTMLElement>("[data-window-key]");
+    const start = cells[drag.lastIndex];
+    const end = cells[index];
+    if (!start || !end) return;
+    const slots = activeDay.slots.filter((_, i) => {
+      if (i === drag.lastIndex || i === index) return true;
+      if (i < Math.min(index, drag.lastIndex) || i > Math.max(index, drag.lastIndex)) return false;
+      const cell = cells[i];
+      return (start.offsetTop === end.offsetTop && cell.offsetTop === start.offsetTop)
+        || (start.offsetLeft === end.offsetLeft && cell.offsetLeft === start.offsetLeft);
+    });
     drag.lastIndex = index;
     setPicks((prev) => {
       const next = { ...prev };
@@ -263,12 +281,18 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
     }
   };
 
+  function applyQuick(next: Picks, message: string) {
+    setPicks(next);
+    setFeedback({ selection: next, message });
+    setPending(null);
+  }
+
   const onQuick = (
     kind: "reset" | "clear-day" | "fill-day" | CopyScope,
   ) => {
-    if (!activeDay) return;
+    if (!activeDay || submitting || latest || slotsChanged) return;
     if (kind === "reset") {
-      if (window.confirm("모든 날짜의 선택을 지울까요?")) setPicks({});
+      setPending({ next: {}, changed: 0, removed: 0, reset: true });
       return;
     }
     if (kind === "clear-day" || kind === "fill-day") {
@@ -277,18 +301,24 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         if (kind === "clear-day") delete next[slotId];
         else next[slotId] = mode;
       }
-      setPicks(next);
+      applyQuick(next, kind === "clear-day" ? "현재 날짜의 선택을 지웠어요." : activeDay.label + " 전체를 " + MODE_LABEL[mode] + " 상태로 표시했어요.");
       return;
     }
     const { next, changed, removed } = copyDay(days, activeDay, picks, kind, overwrite);
-    if ((changed || removed) && !window.confirm(`기존 응답 ${changed}칸이 바뀌고 ${removed}칸이 지워져요. 적용할까요?`)) return;
-    setPicks(next);
+    if (changed || removed) {
+      setPending({ next, changed, removed });
+      return;
+    }
+    const added = Object.keys(next).length - Object.keys(picks).length;
+    applyQuick(next, added ? added + "칸에 복사했어요." : "복사할 빈칸이 없어요.");
   };
 
   const comparison = latest && draftSource ? comparePicks(draftSource.saved, picks, latest.picks) : null;
   const resolveChanges = (selection: Picks) => {
     if (!latest || !draftSource) return;
     setDraftSource({ ...draftSource, saved: latest.picks, version: latest.version });
+    setPending(null);
+    setFeedback(null);
     setPicks(selection);
     setLatest(null);
     setOtherSave(false);
@@ -353,7 +383,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         }
       }
       if (!verifyParticipant(participant, vm.meetingId)) return;
-      markSubmission(token);
+      markSubmission(token, !!editing);
       router.push(`/invite/${token}/submitted`);
     } catch (e) {
       if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
@@ -418,41 +448,32 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
   }
 
   return (
-    <div className="screen">
-      <TopBar
-        title={vm.title}
-        onBack={() => router.back()}
-        right={<span className="pill ok" style={{ marginRight: 12 }}>● 응답 수집 중</span>}
-      />
-
-      {/* Meeting summary strip */}
-      <div style={{
-        padding: "12px 20px",
-        background: "var(--color-surface)",
-        borderBottom: "1px solid var(--color-line)",
-        display: "flex", flexDirection: "column", gap: 6,
-      }}>
-        <div className="t-body2" style={{ color: "var(--color-text-2)" }}>
-          {vm.periodLabel} · 예상 <b style={{ color: "var(--color-text)" }}>{vm.durationLabel}</b> · 마감{" "}
-          <b style={{ color: "var(--color-text)" }}>{vm.deadlineLabel}</b>
-        </div>
-        <div className="t-body2" style={{ overflowWrap: "anywhere" }}>
-          <b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}
-        </div>
+    <main className={styles.page}>
+      <div className={styles.brand}><Logo /></div>
+      <div className={styles.layout}>
+      <section className={styles.intro}>
+        <TopBar title={vm.title} onBack={() => router.back()} />
+        <div className={styles.meta}>
+          <p>{vm.periodLabel} · {vm.durationLabel}</p>
+          <p><b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}　{vm.deadlineLabel} 마감</p>
         {otherSave && !latest && <p role="status" className="t-cap">다른 탭에서 응답을 저장했어요. 제출 전에 변경 내용을 확인할 수 있어요.</p>}
         {restored && <p role="status" className="t-cap">이 탭에 임시 저장된 선택을 불러왔어요.</p>}
       </div>
 
-      {days.length > 0 && <div inert={submitting || !!latest || slotsChanged} style={{ padding: "12px 16px" }}>
-        <WeeklyPattern days={days} startHour={vm.startHour} picks={picks} onApply={setPicks} />
+      </section>
+      <section className={styles.picker}>
+        <div className={styles.heading}><h1>언제 만날 수 있어요?</h1><span className={editing ? styles.editing : "pill ok"}>{editing ? "응답 수정 중" : "● 응답 수집 중"}</span></div>
+      {days.length > 0 && <div className={styles.week} inert={submitting || !!latest || slotsChanged}>
+        <h2><span>1</span>날짜 선택</h2>
+        {editing && !feedback && picks === draftSource.saved && (
+          <p role="status" className={styles.feedback}>저장한 응답 {Object.keys(picks).length}칸을 불러왔어요.</p>
+        )}
+        <WeeklyPattern key={draftSource?.version} days={days} startHour={vm.startHour} picks={picks} onApply={setPicks} />
       </div>}
 
       {/* Date tabs */}
       {days.length > 0 && (
-        <div style={{
-          display: "flex", alignItems: "center", gap: 4, padding: "8px 12px",
-          background: "var(--color-surface)", borderBottom: "1px solid var(--color-line)",
-        }}>
+        <div className={styles.dates}>
           {days.length > 3 && (
             <button type="button" className="chip" style={{ padding: 6 }} aria-label="이전 날짜 보기" onClick={() => scrollDates(-1)}>
               <ChevronLeft size={20} />
@@ -489,22 +510,20 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </button>
         </div>
       ) : (
-        <div className="scroll" inert={submitting} style={{ padding: "16px 20px 24px", display: "flex", flexDirection: "column", gap: 14 }}>
+        <div className={styles.controls} inert={submitting || !!latest || slotsChanged}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="t-cap">상태를 고른 뒤 시간을 눌러 주세요. 다시 누르면 선택이 해제돼요.</div>
+            <h2><span>2</span>응답 상태 선택</h2>
             <ModeToggle value={mode} onChange={setMode} />
           </div>
 
-          <details style={{ background: "var(--color-surface)", borderRadius: 16 }}>
-            <summary className="t-body2" style={{ padding: "10px 14px", fontWeight: 800, cursor: "pointer" }}>빠른 설정</summary>
-          <div style={{
-            display: "flex", flexDirection: "column", gap: 12,
-            padding: 14, borderRadius: 16,
-            background: "var(--color-surface)", border: "1px solid var(--color-line)",
-          }}>
+          <div className={styles.quick}>
+            <h2><span>3</span>가능한 시간을 눌러 주세요</h2>
+          <details>
+            <summary className="t-body2">빠른 설정</summary>
+          <div className={styles.quickPanel}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div>
-                <div className="t-cap">현재 날짜를 먼저 완성한 뒤 다른 날짜에 복사하세요.</div>
+                <div className="t-cap"><b>{activeDay?.label} 시간 설정</b></div>
               </div>
               <button
                 type="button"
@@ -521,7 +540,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <button className="chip" style={{ justifyContent: "center" }} onClick={() => onQuick("fill-day")}>
-                {activeDay?.label} 전체 {MODE_LABEL[mode]}
+                {mode === "available" ? "○" : mode === "maybe" ? "△" : "×"} 전체 {MODE_LABEL[mode]}
               </button>
               <button className="chip" style={{ justifyContent: "center" }} onClick={() => onQuick("clear-day")}>
                 현재 날짜 지우기
@@ -531,23 +550,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             <div style={{ height: 1, background: "var(--color-line)" }} />
 
             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label htmlFor="copy-scope" className="t-cap" style={{ fontWeight: 700 }}>현재 날짜 선택 일괄 적용</label>
+              <label htmlFor="copy-scope" className="t-cap" style={{ fontWeight: 700 }}>이날의 응답을 다른 날짜에 복사</label>
               <label className="t-cap">
                 <input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} /> 기존 응답 덮어쓰기
               </label>
               <p className="t-cap">{overwrite ? "현재 날짜의 빈칸도 복사돼요." : "다른 날짜의 빈칸만 채워요."}</p>
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8 }}>
-                <select
-                  id="copy-scope"
-                  className="input"
-                  value={copyScope}
-                  onChange={(event) => setCopyScope(event.target.value as CopyScope)}
-                  style={{ minWidth: 0 }}
-                >
-                  <option value="copy-all">모든 날짜에</option>
-                  <option value="copy-weekdays">평일에만</option>
-                  <option value="copy-weekends">주말에만</option>
-                </select>
+                <CopyScopePicker value={copyScope} onChange={setCopyScope} />
                 <button className="chip" style={{ justifyContent: "center", paddingInline: 18, height: 48, borderRadius: "var(--radius-md)" }} onClick={() => onQuick(copyScope)} disabled={!activeDayHasPicks}>
                   적용
                 </button>
@@ -556,6 +565,9 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
           </div>
 
           </details>
+          {feedback?.selection === picks && <p className={styles.feedback} role="status">{feedback.message}</p>}
+          </div>
+          <p className="t-cap">여러 칸을 선택할 수 있어요. 다시 누르면 해제돼요.</p>
 
           <div
             className="slot-grid"
@@ -565,9 +577,13 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
             onPointerCancel={onDragEnd}
             onLostPointerCapture={onDragEnd}
             onDragStart={(event) => event.preventDefault()}
-            style={{ gridTemplateColumns: "1fr", touchAction: "pan-y" }}
+            style={{ touchAction: "pan-y" }}
           >
-            {activeDay?.slots.map((slot) => (
+            {activeDay?.slots.map((slot, index, slots) => (
+              <Fragment key={slot.slotId}>
+                {(index === 0 || (slots[index - 1].hour < 12 && slot.hour >= 12)) && (
+                  <div className={styles.period}>{slot.hour < 12 ? "오전" : "오후"}</div>
+                )}
               <TimeSlot
                 key={slot.slotId}
                 windowKey={String(slot.slotId)}
@@ -575,12 +591,28 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
                 state={picks[slot.slotId] ?? null}
                 onTap={() => onTapSlot(slot)}
               />
+              </Fragment>
             ))}
           </div>
         </div>
       )}
-
-      {/* Sticky bottom CTA */}
+      </section>
+      {pending && !slotsChanged && !latest && (
+        <ConfirmAction title={pending.reset ? "모든 날짜의 선택을 지울까요?" : "기존 응답을 덮어쓸까요?"}
+          action={pending.reset ? "전체 초기화" : "덮어쓰기"} onCancel={() => setPending(null)}
+          onConfirm={() => applyQuick(pending.next, pending.reset ? "모든 선택을 지웠어요." : "기존 응답에 덮어썼어요.")}>
+          {pending.reset ? <>다른 날짜에 고른 <strong>모든 선택</strong>이 지워져요. 제출한 응답은 수정 완료를 눌러야 바뀌어요.</> : <>
+            기존 응답 {pending.changed}칸이 바뀌고 <strong>{pending.removed}칸이 지워져요.</strong>
+            <ul>
+              {days.flatMap(day => day.slots.filter(s => picks[s.slotId] && picks[s.slotId] !== pending.next[s.slotId])
+                .map(({ slotId, timeLabel }) => (
+                  <li key={slotId}>{day.label} {timeLabel} · {MODE_LABEL[picks[slotId]]} → {MODE_LABEL[pending.next[slotId]] ?? "미응답"}</li>
+                )))}
+            </ul>
+            덮어쓰지 않은 시간은 원래대로 남아요.
+          </>}
+        </ConfirmAction>
+      )}
       <div className="bottom-bar" style={latest ? { maxHeight: "50dvh", overflowY: "auto" } : undefined}>
         {slotsChanged && (
           <div role="alert">
@@ -606,6 +638,11 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         {submitError && (
           <div role="alert" className="t-cap" style={{ color: "var(--color-error)", fontWeight: 600 }}>{submitError}</div>
         )}
+        <div className="summary">
+          <span>{summary.total} / {summary.total + summary.unanswered}칸 응답</span>
+          <span>○ 가능 {summary.ok}　△ 애매 {summary.m}　× 불가 {summary.x}</span>
+        </div>
+        <progress aria-label="응답 진행률" max={Math.max(1, summary.total + summary.unanswered)} value={summary.total} />
         {days.length > 0 && (
           <p className="t-cap" role="status">
             {summary.unanswered > 0
@@ -613,14 +650,11 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
               : "모든 시간에 응답했어요."}
           </p>
         )}
-        <div className="summary">
-          <span>{days.length}일 중 {summary.answeredDays}일 · <b>총 {summary.total}시간</b></span>
-          <span>가능 {summary.ok} · 애매 {summary.m} · 불가 {summary.x}</span>
-        </div>
         <Button block primary onClick={handleSubmit} disabled={summary.total === 0 || submitting || !!latest || slotsChanged}>
           {submitting ? "제출 중…" : editing ? "수정 완료" : "제출하기"}
         </Button>
       </div>
     </div>
+    </main>
   );
 }

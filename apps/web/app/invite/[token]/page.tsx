@@ -1,6 +1,7 @@
 // 초대 진입 — 서버 컴포넌트에서 모임 공개 정보를 fetch(SSR)하고,
 // 닉네임 입력 등 인터랙션은 client 뷰(InviteJoinView)로 분리한다.
 import Link from "next/link";
+import { Mascot } from "@/components/SkyArt";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
 import { notFound } from "next/navigation";
@@ -14,17 +15,18 @@ import { InviteJoinView } from "./InviteJoinView";
 
 function InfoScreen({ title, body }: { title: string; body: string }) {
   return (
-    <div className="screen white">
-      <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--color-line)", display: "flex", alignItems: "center" }}>
+    <div className="screen sky-notice">
+      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center" }}>
         <Logo size={24} />
       </div>
-      <div className="scroll center" style={{ padding: "40px 20px" }}>
-        <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 8, maxWidth: 320 }}>
+      <section className="notice-panel">
+        <Mascot pose={title.includes("마감") ? "rest" : "lost"} />
+        <div className="notice-actions">
           <h2 className="t-h2">{title}</h2>
           <p className="t-body2">{body}</p>
           <Link className="btn outline" href="/" style={{ marginTop: 16 }}>홈으로 가기</Link>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -32,7 +34,7 @@ function InfoScreen({ title, body }: { title: string; body: string }) {
 const TZ = "Asia/Seoul";
 
 function fmtConfirmed(startIso: string, endIso: string): string {
-  const start = formatInTimeZone(startIso, TZ, "M월 d일 (EEE) a h:mm", { locale: ko });
+  const start = formatInTimeZone(startIso, TZ, "a h:mm", { locale: ko });
   const end = formatInTimeZone(endIso, TZ, "a h:mm", { locale: ko });
   return `${start} – ${end}`;
 }
@@ -41,24 +43,50 @@ function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
   const dateRange = toInviteVM(dto).periodLabel;
   const confirmedLabel =
     dto.confirmedStartAt && dto.confirmedEndAt
-      ? fmtConfirmed(dto.confirmedStartAt, dto.confirmedEndAt)
+      ? { date: formatInTimeZone(dto.confirmedStartAt, TZ, "M월 d일 (EEE)", { locale: ko }), time: fmtConfirmed(dto.confirmedStartAt, dto.confirmedEndAt) }
       : null;
 
   return (
-    <div className="screen white">
-      <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--color-line)", display: "flex", alignItems: "center" }}>
+    <main className="sky-completion">
+      <div className={`screen sky-confirmed public-result${dto.status === "CLOSED" ? " past" : ""}`}>
+      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center" }}>
         <Logo size={24} />
       </div>
       <div className="scroll" style={{ padding: "24px 20px", display: "flex", flexDirection: "column", gap: 16 }}>
+        <h1>{dto.status === "CLOSED" ? <><Mascot pose="rest" />종료된 모임이에요</> : "모임 일정이 확정됐어요!"}</h1>
+        <section className="public-schedule">
+        {confirmedLabel ? (
+          <div className="invite-time" style={{
+            background: "var(--color-primary-soft)",
+            border: "1px solid var(--color-primary)",
+            borderRadius: 14, padding: "16px 18px",
+            display: "flex", flexDirection: "column", gap: 6,
+          }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: "var(--color-primary)", letterSpacing: "0.04em" }}>
+              확정된 시간
+            </div>
+            <strong>{confirmedLabel.date}</strong>
+            <b>{confirmedLabel.time}</b>
+            <CalendarDownload token={token} meetingId={dto.meetingId} />
+          </div>
+        ) : (
+          <div style={{
+            background: "var(--color-primary-soft)", borderRadius: 14,
+            padding: "12px 16px", fontSize: 13, color: "var(--color-primary)", lineHeight: 1.6, fontWeight: 600,
+          }}>
+            확정된 시간 표시 준비 중이에요.
+            <br />
+            <span style={{ fontWeight: 400, color: "var(--color-text-2)" }}>
+              모임장에게 확정 시간을 확인하거나, 잠시 후 다시 접속해 주세요.
+            </span>
+          </div>
+        )}
         <div style={{
-          background: "var(--color-primary-soft)",
-          border: "1px solid var(--color-primary)",
+          background: "var(--color-surface)",
+          border: "none",
           borderRadius: 16, padding: "16px 18px",
           display: "flex", flexDirection: "column", gap: 6,
         }}>
-          <div style={{ fontSize: 12, fontWeight: 800, color: "var(--color-primary)", letterSpacing: "0.04em" }}>
-            {dto.status === "CLOSED" ? "종료된 모임" : "일정 확정됨"}
-          </div>
           <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.03em" }}>{dto.title}</div>
           <InviteProgress invite={dto} />
           {dto.description && <p className="t-body2">{dto.description}</p>}
@@ -81,35 +109,11 @@ function ConfirmedScreen({ dto, token }: { dto: InvitePublic; token: string }) {
           </div>
         </div>
 
-        {confirmedLabel ? (
-          <div style={{
-            background: "var(--color-primary-soft)",
-            border: "1px solid var(--color-primary)",
-            borderRadius: 14, padding: "16px 18px",
-            display: "flex", flexDirection: "column", gap: 6,
-          }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: "var(--color-primary)", letterSpacing: "0.04em" }}>
-              확정된 시간
-            </div>
-            <div style={{ fontSize: 17, fontWeight: 800, color: "var(--color-text)", letterSpacing: "-0.025em", lineHeight: 1.4 }}>
-              {confirmedLabel}
-            </div>
-            <CalendarDownload token={token} meetingId={dto.meetingId} />
-          </div>
-        ) : (
-          <div style={{
-            background: "var(--color-primary-soft)", borderRadius: 14,
-            padding: "12px 16px", fontSize: 13, color: "var(--color-primary)", lineHeight: 1.6, fontWeight: 600,
-          }}>
-            🗓 확정된 시간 표시 준비 중이에요.
-            <br />
-            <span style={{ fontWeight: 400, color: "var(--color-text-2)" }}>
-              모임장에게 확정 시간을 확인하거나, 잠시 후 다시 접속해 주세요.
-            </span>
-          </div>
-        )}
+
+        </section>
       </div>
-    </div>
+      </div>
+    </main>
   );
 }
 

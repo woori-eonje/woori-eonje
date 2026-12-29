@@ -1,4 +1,5 @@
 export interface WizardData {
+  joinAsParticipant: boolean;
   name: string; desc: string; kind: string;
   from?: Date; to?: Date; due?: Date;
   duration: number; range: string;
@@ -31,6 +32,9 @@ export function parseDraft(raw: string | null, owner: string) {
       ![data.customStart, data.customEnd].every(t => typeof t === "string" && /^([01]\d|2[0-3]):00$/.test(t)) ||
       typeof data.useSpecificDates !== "boolean" || !Array.isArray(data.selectedDates) ||
       !data.selectedDates.every((d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d))) return null;
+    // 옵션 도입 이전의 임시저장에는 이 필드가 없다.
+    if (data.joinAsParticipant === undefined) data.joinAsParticipant = true;
+    if (typeof data.joinAsParticipant !== "boolean") return null;
     for (const key of ["from", "to", "due"]) {
       if (!data[key]) continue;
       const date = new Date(data[key] + "T00:00:00");

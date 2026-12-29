@@ -1,5 +1,8 @@
 "use client";
 
+import { MemberResponse } from "@/components/meeting/MemberResponse";
+import { organizerParticipationEnabled, organizerResponse, participationFields } from "@/lib/organizerParticipation";
+
 import { useState, useEffect, useRef } from "react";
 import { draftOwner, draftKey, encodeDraft, parseDraft, type WizardData } from "@/lib/meetingDraft";
 import { useInviteSync } from "@/components/meeting/InviteRenewal";
@@ -13,7 +16,9 @@ import { HourSelect } from "@/components/meeting/HourSelect";
 import { DeadlineTime } from "@/components/meeting/DeadlineTime";
 import { deadlineError, deadlineISO, firstCandidate, timeRangeError, toYMD } from "@/lib/meetingTime";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Users, BookOpen, Briefcase, Copy, Share } from "@/components/icons";
+import { Stamp } from "@/components/SkyArt";
+import styles from "./wizard.module.css";
+import { Copy, Share } from "@/components/icons";
 import { createMeeting } from "@/lib/meetings";
 import { getToken } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
@@ -21,34 +26,27 @@ import type { MeetingCategory } from "@whenwe/types";
 
 const STEPS = [
   { id: 1, label: "모임 정보",  q: "어떤 모임인가요?" },
-  { id: 2, label: "기간",       q: "언제 사이에서 고를까요?" },
+  { id: 2, label: "기간 설정",       q: "언제 만날까요?" },
   { id: 3, label: "소요 시간",  q: "얼마나 만날 예정인가요?" },
-  { id: 4, label: "초대",       q: "초대 링크를 공유해요" },
+  { id: 4, label: "초대",       q: "모임을 만들었어요!" },
 ];
 
 function StepBar({ current }: { current: number }) {
   const s = STEPS.find((x) => x.id === current)!;
   const pct = (current / STEPS.length) * 100;
   return (
-    <div style={{ padding: "12px 20px 14px", background: "var(--color-surface)", borderBottom: "1px solid var(--color-line)" }}>
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8, gap: 8 }}>
-        <div style={{ display: "inline-flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: 11, fontWeight: 800, color: "var(--color-text-muted)", letterSpacing: "0.04em", textTransform: "uppercase" as const, whiteSpace: "nowrap" as const }}>
-            Step {current} / {STEPS.length}
-          </span>
-          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--color-text)", letterSpacing: "-0.02em", whiteSpace: "nowrap" as const }}>
-            {s.label}
-          </span>
-        </div>
-        <span className="t-cap">{Math.round(pct)}%</span>
+    <div className={styles.progress}>
+      <ol>
+        {STEPS.map(item => (
+          <li key={item.id} aria-current={current === item.id ? "step" : undefined}>
+            <span>0{item.id}</span> {item.label}
+          </li>
+        ))}
+      </ol>
+      <div className={styles.step}>
+        <span>{current} / {STEPS.length}　{s.label}</span><span>{pct}%</span>
       </div>
-      <div style={{ height: 4, background: "var(--color-bg-2)", borderRadius: 999, overflow: "hidden" }}>
-        <div style={{
-          width: `${pct}%`, height: "100%",
-          background: "var(--color-primary)", borderRadius: 999,
-          transition: "width 320ms cubic-bezier(.22,1,.36,1)",
-        }} />
-      </div>
+      <div className={styles.track}><div style={{ width: `${pct}%` }} /></div>
     </div>
   );
 }
@@ -92,14 +90,14 @@ function OptionCard({ icon, title, subtitle, active, onClick }: OptionCardProps)
         width: "100%", textAlign: "left",
         background: active ? "var(--color-primary-soft)" : "var(--color-surface)",
         border: active ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
-        borderRadius: 14, padding: "11px 14px",
+        borderRadius: 16, padding: "8px 16px", minHeight: 64,
         display: "flex", alignItems: "center", gap: 12,
         fontFamily: "inherit", cursor: "pointer",
         transition: "background 160ms, border-color 160ms",
       }}
     >
       <span style={{
-        width: 32, height: 32, borderRadius: 10, flex: "none",
+        width: 40, height: 40, borderRadius: 12, flex: "none",
         background: active ? "#fff" : "var(--color-bg)",
         display: "inline-flex", alignItems: "center", justifyContent: "center",
         color: active ? "var(--color-primary)" : "var(--color-text)",
@@ -107,10 +105,10 @@ function OptionCard({ icon, title, subtitle, active, onClick }: OptionCardProps)
         {icon}
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 14, fontWeight: 700, letterSpacing: "-0.015em", color: active ? "var(--color-primary)" : "var(--color-text)" }}>
+        <span style={{ display: "block", fontSize: 16, fontWeight: 700, letterSpacing: "-0.035em", color: active ? "var(--color-primary)" : "var(--color-text)" }}>
           {title}
         </span>
-        {subtitle && <span style={{ display: "block", fontSize: 12, color: "var(--color-text-2)", marginTop: 1 }}>{subtitle}</span>}
+        {subtitle && <span style={{ display: "block", fontSize: 13, color: "var(--color-text-2)", marginTop: 1 }}>{subtitle}</span>}
       </span>
       <span style={{
         width: 18, height: 18, borderRadius: 999,
@@ -162,6 +160,7 @@ function ymdLabel(ymd: string): { md: string; dow: string } {
 }
 
 const initialData: WizardData = {
+  joinAsParticipant: true,
   name: "", desc: "", kind: "", duration: 0, range: "evening",
   customStart: "09:00", customEnd: "22:00", useSpecificDates: false, selectedDates: [],
 };
@@ -177,6 +176,7 @@ export default function WizardPage() {
   const [copied, setCopied] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [meetingId, setMeetingId] = useState<number | null>(null);
+  const [organizer, setOrganizer] = useState<ReturnType<typeof organizerResponse>>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -286,12 +286,14 @@ export default function WizardPage() {
         availableEndTime: timeRange.e,
         durationHours: data.duration,
         responseDeadline: deadline,
+        ...participationFields(organizerParticipationEnabled, data.joinAsParticipant),
         // 특정 날짜 모드면 선택한 날짜만 슬롯 생성(범위는 그대로 30일 상한·마감 기준).
         ...(useDates ? { dates: data.selectedDates } : {}),
       });
       try { sessionStorage.removeItem(draftKey); } catch { /* 저장소 차단 */ }
       setInviteUrl(res.inviteUrl);
       setMeetingId(res.meetingId);
+      setOrganizer(organizerResponse(res));
       setStep(4);
     } catch (e) {
       setCreateError(getApiErrorMessage(e, "모임 생성 중 오류가 생겼어요."));
@@ -332,14 +334,15 @@ export default function WizardPage() {
   };
 
   return (
-    <div className="screen">
+    <main className={styles.wizard}>
       <TopBar
-        title={step === 4 ? "모임을 만들었어요" : "새 모임 만들기"}
+        title="새 모임 만들기"
         onBack={step === 4 || creating ? undefined : step === 1 ? () => router.back() : () => setStep((s) => s - 1)}
       />
+      <div className={styles.sheet}>
       <StepBar current={step} />
-      {step < 4 && restored && <div className="card tight" role="status">
-        <p className="t-body2">이 탭에서 작성하던 모임을 불러왔어요.</p>
+      {step < 4 && restored && <div className={styles.draft} role="status">
+        <p className="t-body2">작성 중인 모임을 불러왔어요.</p>
         <button className="chip" disabled={creating} onClick={() => {
           if (!window.confirm("작성한 내용을 지우고 처음부터 시작할까요?")) return;
           setStep(1);
@@ -354,39 +357,52 @@ export default function WizardPage() {
       {/* Step 1 */}
       {step === 1 && (
         <>
-          <div className="scroll" style={{ padding: "20px 20px 96px", display: "flex", flexDirection: "column", gap: 20 }}>
-            <Section q={STEPS[0].q} helper="모임명을 적고 모임 성격을 골라주세요. 한 줄 설명은 선택이에요.">
+          <div className={styles.info}>
+            <h2>{STEPS[0].q}</h2>
+            <div className={styles.fields}>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label htmlFor="meeting-title" style={{ fontSize: 13, fontWeight: 700 }}>
-                  모임명 <span style={{ color: "var(--color-accent)" }}>*</span>
+                <label htmlFor="meeting-title">
+                  모임명 <span className="fg-accent">*</span> <small>2~24자</small><output>{data.name.length} / 24</output>
                 </label>
-                <input id="meeting-title" className="input" required minLength={2} placeholder="예) 6월 전시 모임"
+                <input id="meeting-title" className="input" required minLength={2} placeholder="예) 토요일 독서 모임"
                   value={data.name} onChange={(e) => set({ name: e.target.value })} maxLength={24} />
-                <span className="t-cap">2~24자로 적어주세요.</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label htmlFor="meeting-description" style={{ fontSize: 13, fontWeight: 700 }}>한 줄 설명</label>
-                <input id="meeting-description" className="input" placeholder="6월 초에 전시 보러 갈 사람들 일정 조율"
+                <label htmlFor="meeting-description">한 줄 설명 <small>선택</small><output>{data.desc.length} / 60</output></label>
+                <input id="meeting-description" className="input" placeholder="예) 함께 읽은 책에 대해 이야기해요"
                   value={data.desc} onChange={(e) => set({ desc: e.target.value })} maxLength={60} />
-                <span className="t-cap">{data.desc.length}/60</span>
               </div>
-            </Section>
-
-            <Section q="모임 성격 *" sub>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            </div>
+            <div className={styles.kinds}>
+              <h3>모임 성격 <span className="fg-accent">*</span></h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
                 {[
-                  { id: "friend",   icon: <Users size={18} color={data.kind === "friend" ? "var(--color-primary)" : "var(--color-text-2)"} stroke={1.85} />, title: "친구 모임",  sub: "전시, 모임, 가벼운 약속" },
-                  { id: "study",    icon: <BookOpen size={18} color={data.kind === "study" ? "var(--color-primary)" : "var(--color-text-2)"} stroke={1.85} />, title: "스터디",     sub: "정기 / 부정기 학습 모임" },
-                  { id: "business", icon: <Briefcase size={18} color={data.kind === "business" ? "var(--color-primary)" : "var(--color-text-2)"} stroke={1.85} />, title: "비즈니스",  sub: "팀 회의, 미팅" },
+                  { id: "friend",   title: "친구 모임",  sub: "전시, 모임, 가벼운 약속" },
+                  { id: "study",    title: "스터디",     sub: "정기 / 부정기 학습 모임" },
+                  { id: "business", title: "비즈니스",  sub: "팀 회의, 미팅" },
                 ].map((t) => (
                   <OptionCard key={t.id}
-                    icon={t.icon} title={t.title} subtitle={t.sub}
+                    icon={<Stamp category={t.id} />} title={t.title} subtitle={t.sub}
                     active={data.kind === t.id}
                     onClick={() => set({ kind: t.id })}
                   />
                 ))}
               </div>
-            </Section>
+            </div>
+            {organizerParticipationEnabled && (
+              <label className={styles.join}>
+                <input type="checkbox" checked={data.joinAsParticipant}
+                  onChange={event => set({ joinAsParticipant: event.target.checked })}
+                  aria-labelledby="organizer-join-label" aria-describedby="organizer-join-hint"
+                  role="switch" />
+                <span>
+                  <strong id="organizer-join-label" className="t-body">나도 참여해요</strong>
+                  <span id="organizer-join-hint" className="t-cap" style={{ display: "block", marginTop: 4 }}>
+                    {data.joinAsParticipant ? "내 닉네임으로 참여해요. 첫 응답을 제출하면 모임 기간과 시간대, 소요 시간을 바꿀 수 없어요." : "참여자 명단에 들어가지 않고 모임만 관리해요."}
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
           <div className="bottom-bar">
             <Button block primary disabled={data.name.trim().length < 2 || !data.kind} onClick={handleNext}>다음</Button>
@@ -397,14 +413,15 @@ export default function WizardPage() {
       {/* Step 2 */}
       {step === 2 && (
         <>
-          <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
+          <div className={styles.body}>
+            <h2>{STEPS[1].q}</h2>
             {(() => {
               const maxEnd = data.from && addDays(data.from, 29);
               return (
                 <>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <label style={{ fontSize: 13, fontWeight: 700 }}>
-                      후보 기간 시작 <span style={{ color: "var(--color-accent)" }}>*</span>
+                    <label className={styles.label}>
+                      <small style={{ float: "right" }}>최대 30일</small>후보 기간 시작 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
                     <DatePicker
                       label="후보 기간 시작"
@@ -415,7 +432,7 @@ export default function WizardPage() {
                     />
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <label style={{ fontSize: 13, fontWeight: 700 }}>
+                    <label className={styles.label}>
                       후보 기간 종료 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
                     <DatePicker
@@ -440,7 +457,7 @@ export default function WizardPage() {
                           onChange={(e) => set({ useSpecificDates: e.target.checked, selectedDates: [] })}
                           style={{ width: 16, height: 16, accentColor: "var(--color-primary)" }}
                         />
-                        <span style={{ fontSize: 13, fontWeight: 700 }}>이 기간에서 특정 날짜만 고를게요</span>
+                        <span>이 기간에서 특정 날짜만 고를게요</span>
                       </label>
                       {data.useSpecificDates && (
                         <>
@@ -481,8 +498,8 @@ export default function WizardPage() {
                       )}
                     </div>
                   )}
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <label style={{ fontSize: 13, fontWeight: 700 }}>
+                  <div className={styles.deadline}>
+                    <label className={styles.label}>
                       응답 수집 마감일 <span style={{ color: "var(--color-accent)" }}>*</span>
                     </label>
                     <DatePicker
@@ -520,14 +537,14 @@ export default function WizardPage() {
       {/* Step 3 */}
       {step === 3 && (
         <>
-          <div className="scroll" inert={creating} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
-            <Section q={STEPS[2].q} helper="연속으로 가능한 구간을 계산하는 데 사용해요.">
+          <div className={styles.duration} inert={creating}>
+            <Section q={STEPS[2].q} helper="모두가 연속으로 만날 수 있는 시간을 찾아드려요.">
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="t-body2" style={{ fontWeight: 700 }}>예상 소요 시간</div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" as const }}>
                   {DURATIONS.map((d) => (
                     <button key={d} aria-pressed={data.duration === d} onClick={() => set({ duration: d })} style={{
-                      padding: "8px 14px", borderRadius: 999, fontFamily: "inherit",
+                      padding: "9px 2px", flex: 1, borderRadius: 999, fontFamily: "inherit",
                       fontSize: 14, fontWeight: 700, letterSpacing: "-0.015em", cursor: "pointer",
                       border: data.duration === d ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
                       background: data.duration === d ? "var(--color-primary-soft)" : "#fff",
@@ -565,6 +582,13 @@ export default function WizardPage() {
                 )}
               </div>
             </Section>
+            {organizerParticipationEnabled && (
+              <div className={styles.joinReview}>
+                <span>{data.joinAsParticipant ? "나도 참여해요" : "모임만 관리해요"}</span>
+                <button type="button" className="chip" disabled={creating}
+                  aria-label="모임장 참여 여부 변경" onClick={() => setStep(1)}>변경</button>
+              </div>
+            )}
             {sameDay && <DeadlineTime value={dueTime} startTime={timeRange.s}
               onChange={(time) => { setDueTime(time); setCreateError(null); }}
               error={timeError} />}
@@ -583,12 +607,27 @@ export default function WizardPage() {
       {/* Step 4 — Invite link */}
       {step === 4 && (
         <>
-          <div className="scroll" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 20 }}>
-            <Section q={STEPS[3].q} helper="링크를 받은 사람은 로그인 없이 바로 참여할 수 있어요.">
-              {/* Link box */}
-              <div style={{
+          <div className={styles.created}>
+            <header>
+              <h2 className="created-title">{STEPS[3].q}</h2>
+              <p>초대 링크를 받은 분은 로그인 없이 참여할 수 있어요.</p>
+            </header>
+              <div className={styles.envelope}>
+                <div className={styles.letter}>
+                  <Stamp category={data.kind} />
+                  <small>INVITATION</small>
+                  <h3>{data.name}</h3>
+                  <dl>
+                    <dt>조율 기간</dt>
+                    <dd>{data.from?.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })} – {data.to?.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })}</dd>
+                    <dt>소요 시간</dt><dd>{data.duration}시간</dd>
+                    <dt>응답 마감</dt><dd>{data.due?.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })} {cutoffTime}</dd>
+                  </dl>
+                </div>
+                <div className={styles.share}>
+              <div className={styles.shareLink} style={{
                 background: "var(--color-surface)", border: "1px solid var(--color-line)",
-                borderRadius: 16, padding: "14px 16px",
+                borderRadius: 16,
                 display: "flex", alignItems: "center", gap: 10,
               }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -610,39 +649,32 @@ export default function WizardPage() {
 
               {shareError && <p role="alert" className="t-body2" style={{ color: "var(--color-error)" }}>{shareError}</p>}
               <Button block variant="secondary" leftIcon={<Share size={16} color="var(--color-primary)" />} onClick={handleShare}>
-                {copied ? "링크 복사됨!" : "공유하기"}
+                {copied ? "링크 복사됨!" : "초대 링크 공유하기"}
               </Button>
-
-              <div style={{
-                background: "var(--color-primary-soft)", borderRadius: 12,
-                padding: "12px 14px", fontSize: 13, lineHeight: 1.6, letterSpacing: "-0.01em",
-                color: "var(--color-primary)",
-              }}>
-                {inviteSharingNotice}
+                </div>
               </div>
-            </Section>
 
-            {/* Meeting summary */}
-            <div style={{ background: "var(--color-surface)", border: "1px solid var(--color-line)", borderRadius: 16, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "-0.015em" }}>{data.name || "6월 전시 모임"}</div>
-              <div className="divider" />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <div><div className="t-cap">조율 기간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.from ? data.from.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "6.1"} — {data.to ? data.to.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "6.14"}</div></div>
-                <div><div className="t-cap">소요 시간</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.duration}시간</div></div>
-                <div><div className="t-cap">응답 마감</div><div style={{ fontSize: 13, fontWeight: 700 }}>{data.due ? data.due.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }) : "–"} {cutoffTime}</div></div>
+            <p className={styles.notice}>{inviteSharingNotice}</p>
+
+            {organizerParticipationEnabled && data.joinAsParticipant && meetingId && inviteUrl && (
+              <div className={styles.joinNext}>
+                <MemberResponse source="created" organizer={organizer} meetingId={meetingId} inviteUrl={inviteUrl} deadline={deadline} />
+                {organizer && <p className="t-cap"><Clock size={15} aria-hidden />내가 응답을 제출하면 모임 기간, 시간대, 소요 시간을 바꿀 수 없어요.</p>}
               </div>
-            </div>
-          </div>
-          <div className="bottom-bar">
-            <Button block primary disabled={meetingId === null} onClick={() => router.push(meetingHref())}>
-              {typeof window !== "undefined" && window.innerWidth < 768 ? "응답 현황 보기" : "대시보드로 이동"}
+            )}
+
+          <div className={styles.destinations}>
+            <Button block variant="ghost" disabled={meetingId === null} onClick={() => router.push(meetingHref())}>
+              대시보드로 이동
             </Button>
             <Button block variant="ghost" onClick={() => router.push("/meetings")}>
               내 모임 목록으로
             </Button>
           </div>
+          </div>
         </>
       )}
-    </div>
+      </div>
+    </main>
   );
 }

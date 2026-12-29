@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AccountNav } from "@/components/AccountNav";
 import { getToken } from "@/lib/api";
 
 // 모임 화면 안에서 이동해도 최초 계정을 유지하고, 계정이 바뀌면 이전 화면을 폐기한다.
@@ -24,5 +25,5 @@ export default function MeetingsLayout({ children }: { children: React.ReactNode
       document.removeEventListener("visibilitychange", check);
     };
   }, []);
-  return changed ? null : children;
+  return changed ? null : <div className="sky-workspace"><AccountNav />{children}</div>;
 }

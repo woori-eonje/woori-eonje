@@ -1,0 +1,59 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border-radius: 20px;
+  border: 1px solid #d5e8de;
+  color: var(--color-text);
+  overflow: hidden;
+  letter-spacing: -.035em;
+}
+.card:hover { border-color: var(--we-color-border-button); }
+.heading { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
+.heading svg { flex: none; margin-left: auto; }
+.heading h2 { overflow-wrap: anywhere; line-height: 1.35; font-size: 20px; font-weight: 800; }
+.heading small { display: block; color: var(--color-text-2); font-weight: 700; font-size: 13px; }
+.card dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 18px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0 20px 14px;
+}
+.card dt {
+  background: url("/sky/date.svg") left center / 17px no-repeat;
+  padding-left: 25px;
+  color: var(--we-color-text-secondary);
+  font-weight: 600;
+}
+.card dt:nth-of-type(2) { background-image: url("/sky/due.svg"); }
+.card footer {
+  margin-top: auto;
+  border-top: 1px dashed var(--color-line);
+  background: #f6fcf9;
+  padding: 11px 18px;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-2);
+}
+.card b { color: var(--color-primary); font-size: 15px; }
+.card progress {
+  flex: 1;
+  min-width: 0;
+  height: 7px;
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--color-line);
+  accent-color: var(--color-primary);
+}
+.card progress::-webkit-progress-bar { background: var(--color-line); }
+.card progress::-webkit-progress-value { background: var(--color-primary); border-radius: 8px; }
+.card progress::-moz-progress-bar { background: var(--color-primary); border-radius: 8px; }
+.card p { background: var(--color-maybe-soft); padding: 10px 16px; font-size: 13px; color: #835212; }

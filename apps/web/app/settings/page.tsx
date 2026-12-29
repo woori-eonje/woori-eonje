@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AccountNav } from "@/components/AccountNav";
 import { Button, TopBar } from "@/components/primitives";
 import { getApiErrorMessage } from "@/lib/errors";
 import { ApiError, getToken } from "@/lib/api";
@@ -117,7 +118,9 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="screen">
+    <div className="sky-workspace">
+      <AccountNav />
+      <div className="screen sky-detail settings">
       <TopBar title="계정 설정" onBack={() => router.push("/meetings")} />
       <main className="scroll" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
         <section className="card tight">
@@ -141,7 +144,7 @@ export default function SettingsPage() {
           <Link className="btn outline block" href="/forgot-password">비밀번호 재설정하기</Link>
         </section>
 
-        <section className="card" style={{ borderColor: "#FCA5A5" }}>
+        <section className="card" style={{ background: "var(--we-color-vote-no)", border: "none" }}>
           <h2 className="t-h3" style={{ color: "var(--color-error)" }}>회원 탈퇴</h2>
           <p className="t-body2" style={{ marginTop: 8 }}>
             내가 만든 모임과 해당 모임의 모든 응답이 삭제됩니다. 다른 모임에 제출한 응답은 유지되지만 더 이상 수정할 수 없어요.
@@ -160,6 +163,7 @@ export default function SettingsPage() {
           </Button>
         </section>
       </main>
+      </div>
     </div>
   );
 }
