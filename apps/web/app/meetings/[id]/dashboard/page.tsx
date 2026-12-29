@@ -1,5 +1,11 @@
 "use client";
 
+import { Mascot } from "@/components/SkyArt";
+
+import { MemberResponse } from "@/components/meeting/MemberResponse";
+import { organizerParticipationEnabled, organizerResponse } from "@/lib/organizerParticipation";
+import { ParticipantName } from "@/components/meeting/ParticipantName";
+
 import { MeetingShare } from "@/components/meeting/MeetingShare";
 
 import { DeleteDialog } from "@/components/meeting/DeleteDialog";
@@ -10,10 +16,10 @@ import { inviteSharingNotice } from "@/lib/inviteSharing";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { ko } from "date-fns/locale";
-import { Logo, Button, StatusPill } from "@/components/primitives";
+import { Button, StatusPill } from "@/components/primitives";
 import { InviteRenewal, useInviteSync } from "@/components/meeting/InviteRenewal";
 import { MeetingActions } from "@/components/meeting/MeetingActions";
-import { Check, Clock, PlusCircle, Copy } from "@/components/icons";
+import { Check, PlusCircle, Copy } from "@/components/icons";
 import { getMeeting, getRecommendations, confirmMeeting, getAggregate, getVoteDetails, listParticipants, setParticipantRequired, deleteParticipant } from "@/lib/meetings";
 import { notifyParticipantDeletion, watchParticipants } from "@/lib/participantSync";
 import { canConfirm } from "@/lib/meetingTime";
@@ -37,12 +43,9 @@ function fmtDeadlineLeft(iso: string): string {
 
 /* ── 히트맵 셀 색 (가능 인원 수 기준) ── */
 function cellBg(ok: number) {
-  if (ok >= 5) return { bg: "#1A9562",                color: "#fff" };
-  if (ok === 4) return { bg: "rgba(26,149,98,0.45)",  color: "#fff" };
-  if (ok === 3) return { bg: "rgba(26,149,98,0.22)",  color: "var(--color-text)" };
-  if (ok === 2) return { bg: "rgba(183,211,255,0.55)",color: "var(--color-text)" };
-  if (ok === 1) return { bg: "rgba(214,231,255,0.55)",color: "var(--color-text-2)" };
-  return { bg: "transparent", color: "var(--color-text-2)" };
+  if (ok >= 3) return { bg: "var(--color-primary)", color: "#fff" };
+  const shade = ok === 2 ? "two" : ok === 1 ? "one" : "none";
+  return { bg: `var(--we-color-vote-${shade})`, color: "var(--color-text)" };
 }
 
 type Tab = "aggregate" | "recommendations";
@@ -63,17 +66,17 @@ function ParticipantStatusDetails({
 }) {
   const names = new Map(details.participants.map((participant) => [participant.participantId, participant]));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
+    <div className="response-groups">
       {DETAIL_STATUS.map(({ key, label, color, bg }) => {
         const people = statuses.filter((item) => item.status === key).map((item) => names.get(item.participantId)).filter(Boolean);
         if (people.length === 0) return null;
         return (
-          <div key={key}>
-            <div style={{ fontSize: 11, fontWeight: 800, color, marginBottom: 5 }}>{label} {people.length}명</div>
+          <div key={key} className="vote-names">
+            <div style={{ fontSize: 13, fontWeight: 700, color }}>{label} {people.length}명</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
               {people.map((person) => person && (
-                <span key={person.participantId} style={{ padding: "4px 8px", borderRadius: 999, background: bg, color, fontSize: 11, fontWeight: 700 }}>
-                  {person.guestName}{person.isRequired ? " · 필수" : ""}
+                <span key={person.participantId} style={{ maxWidth: "100%", padding: "4px 8px", borderRadius: 999, background: bg, color, fontSize: 11, fontWeight: 700 }}>
+                  <ParticipantName name={person.guestName} />{person.isRequired ? " · 필수" : ""}
                 </span>
               ))}
             </div>
@@ -100,14 +103,13 @@ function AppHeader() {
   return (
     <header className="dashboard-header" style={{
       height: 68,
-      background: "var(--color-surface)",
-      borderBottom: "1px solid var(--color-line)",
+      background: "var(--we-color-surface-sky)",
       display: "flex", alignItems: "center", gap: 20,
       padding: "0 32px",
       position: "sticky", top: 0, zIndex: 10,
     }}>
       <Link href="/meetings" style={{ display: "flex", alignItems: "center", textDecoration: "none" }}>
-        <Logo size={24} />
+        ‹　내 모임
       </Link>
 
       {/* 내비게이션 */}
@@ -129,10 +131,10 @@ function AppHeader() {
       <span style={{ flex: 1 }} />
 
       {/* 새 모임 버튼 */}
-      <Link href="/meetings/new" style={{
+      <Link href="/meetings/new" className="new-meeting-link" style={{
         height: 36, padding: "0 14px",
         borderRadius: 999, border: 0,
-        background: "var(--color-primary)", color: "#fff",
+        background: "white", color: "var(--color-primary)",
         fontFamily: "inherit", fontSize: 13, fontWeight: 700,
         letterSpacing: "-0.015em", cursor: "pointer",
         whiteSpace: "nowrap" as const,
@@ -140,7 +142,7 @@ function AppHeader() {
         textDecoration: "none",
         transition: "background 160ms",
       }}>
-        <PlusCircle size={14} color="#fff" />
+        <PlusCircle size={14} color="currentColor" />
         새 모임
       </Link>
 
@@ -199,6 +201,7 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
     onRenew({ ...meeting, inviteUrl: url });
   }, false);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const management = useRef<HTMLDetailsElement>(null);
   const handleCopy = async () => {
     if (!meeting?.inviteUrl) return;
     setCopyError(null);
@@ -208,7 +211,11 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopyError("복사하지 못했어요. 위의 링크를 직접 선택해 복사해 주세요.");
+      if (management.current) {
+        management.current.open = true;
+        management.current.querySelector("input[readonly]")?.scrollIntoView({ block: "nearest" });
+      }
+      setCopyError("복사하지 못했어요. 링크 관리에서 주소를 직접 선택해 복사해 주세요.");
     }
   };
 
@@ -218,51 +225,48 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
     : "–";
 
   return (
-    <div className="meeting-hero" style={{
-      background: "var(--color-surface)",
-      border: "1px solid var(--color-line)",
-      borderRadius: 24,
-      padding: "24px 28px",
-      display: "flex",
-      alignItems: "center",
-      gap: 24,
-      position: "relative",
-      overflow: "hidden",
-      marginBottom: 24,
-    }}>
-      {/* Baby Blue 그라데이션 accent */}
-      <div style={{
-        position: "absolute", top: 0, bottom: 0, right: 0,
-        width: 260,
-        background: "linear-gradient(110deg, transparent 0%, var(--color-baby-blue) 100%)",
-        opacity: 0.55,
-        borderTopRightRadius: 24,
-        borderBottomRightRadius: 24,
-        pointerEvents: "none",
-      }} aria-hidden="true" />
-
-      {/* 장식 SVG */}
-      <svg width="44" height="34" viewBox="0 0 64 48" style={{ position: "absolute", top: 22, right: 30, opacity: 0.95, zIndex: 1 }} aria-hidden="true">
-        <path d="M0 48 Q0 0 32 0 Q64 0 64 48 Z" fill="#1A9562"/>
-        <circle cx="24" cy="22" r="2" fill="#fff"/><circle cx="40" cy="22" r="2" fill="#fff"/>
-        <path d="M24 30 Q32 36 40 30" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round"/>
-      </svg>
-      <svg width="50" height="40" viewBox="0 0 76 62" style={{ position: "absolute", bottom: 12, right: 100, zIndex: 1 }} aria-hidden="true">
-        <g fill="#E6DBF7">
-          <circle cx="14" cy="36" r="14"/><circle cx="30" cy="20" r="14"/>
-          <circle cx="48" cy="18" r="16"/><circle cx="62" cy="36" r="14"/>
-          <circle cx="38" cy="46" r="16"/>
-        </g>
-      </svg>
-
+    <div className="meeting-hero">
       {/* 모임 정보 */}
       <div className="meeting-hero-content" style={{ flex: 1, minWidth: 0, position: "relative", zIndex: 1 }}>
         <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" as const, color: "var(--color-primary)" }}>
-          {meeting ? CATEGORY_LABEL[meeting.category] : <span className="skeleton" style={{ display: "inline-block", width: 60, height: 14, borderRadius: 4 }} />}
+          {meeting ? <>{CATEGORY_LABEL[meeting.category]}　{meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}</> : <span className="skeleton" style={{ display: "inline-block", width: 60, height: 14, borderRadius: 4 }} />}
         </div>
         <h1 className="meeting-hero-title" style={{ margin: "6px 0 0", fontSize: 26, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.25 }}>
           {meeting?.title ?? <span className="skeleton" style={{ display: "inline-block", width: 160, height: 26, borderRadius: 8 }} />}
         </h1>
+        <p className="t-body2" style={{ marginTop: 6 }}>{dateRange}　·　{meeting?.durationHours}시간</p>
+      </div>
+
+      {/* 액션 버튼 */}
+      <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "0 1 380px", minWidth: 0, position: "relative", zIndex: 1 }}>
+        {meeting && <div className="sky-progress">
+          <div className="row"><b>{meeting.respondedCount} / {meeting.participantCount}명 응답</b><span className="t-cap">{formatInTimeZone(meeting.responseDeadline, TZ, "M.d (EEE) a h:mm", { locale: ko })} 마감</span></div>
+          <progress value={meeting.respondedCount} max={Math.max(meeting.participantCount, 1)} aria-label="응답 현황" />
+        </div>}
+          {collecting && organizerParticipationEnabled && (
+            <MemberResponse source="dashboard" organizer={organizerResponse(meeting)}
+              meetingId={meeting.meetingId} inviteUrl={meeting.inviteUrl} deadline={meeting.responseDeadline} />
+          )}
+        {meeting?.inviteUrl && (
+        <button className={meeting.participantCount ? "copy-invite" : "copy-invite empty"} disabled={renewing} onClick={handleCopy} style={{
+          height: 44, padding: "0 18px", borderRadius: 14,
+          border: "1px solid var(--color-primary)", background: "#fff",
+          color: "var(--color-primary)", fontFamily: "inherit",
+          fontSize: 14, fontWeight: 700, letterSpacing: "-0.015em",
+          cursor: "pointer", whiteSpace: "nowrap" as const,
+          display: "inline-flex", alignItems: "center", gap: 8,
+          transition: "background 160ms",
+        }}>
+          <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? meeting?.participantCount ? "링크 복사" : "초대 링크 복사" : "결과 링크 복사"}
+        </button>
+        )}
+        {collecting && <>
+          {!(organizerParticipationEnabled && organizerResponse(meeting) && meeting.participantCount === 1) &&
+            <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />}
+        </>}
+        <details ref={management} className="meeting-management">
+          <summary aria-label="모임 정보 · 링크 관리 · 수정 및 삭제">•••</summary>
+          <div>
         <p className="meeting-hero-description" style={{ margin: "8px 0 0", fontSize: 14, color: "var(--color-text-2)", letterSpacing: "-0.01em", lineHeight: 1.5 }}>
           {meeting?.description ?? ""}
         </p>
@@ -278,30 +282,11 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
             </span>
           ))}
         </div>
-      </div>
-
-      {/* 액션 버튼 */}
-      <div className="meeting-hero-actions" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" as const, flex: "0 1 380px", minWidth: 0, position: "relative", zIndex: 1 }}>
-        {meeting && meeting.status !== "DRAFT" && <StatusPill status={meeting.status} />}
         {meeting?.inviteUrl && (
           <input className="input" aria-label={collecting ? "초대 링크" : "결과 조회 링크"} readOnly value={meeting.inviteUrl}
             style={{ flex: "1 1 180px", minWidth: 0, height: 40, fontSize: 13 }}
             onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
         )}
-        {meeting?.inviteUrl && (
-        <button disabled={renewing} onClick={handleCopy} style={{
-          height: 44, padding: "0 18px", borderRadius: 14,
-          border: "1px solid var(--color-primary)", background: "#fff",
-          color: "var(--color-primary)", fontFamily: "inherit",
-          fontSize: 14, fontWeight: 700, letterSpacing: "-0.015em",
-          cursor: "pointer", whiteSpace: "nowrap" as const,
-          display: "inline-flex", alignItems: "center", gap: 8,
-          transition: "background 160ms",
-        }}>
-          <Copy size={15} color="var(--color-primary)" /> {copied ? "복사됨!" : collecting ? "링크 복사" : "결과 링크 복사"}
-        </button>
-        )}
-        {collecting && <MeetingShare meeting={meeting} kind="reminder" busy={renewing} />}
         <InviteRenewal meeting={meeting} busy={renewing} setBusy={setRenewing} onUpdated={m => {
           setCopied(false);
           setCopyError(null);
@@ -309,6 +294,8 @@ function MeetingHero({ meeting, onUpdated, onRenew }: {
         }} />
         <MeetingActions meeting={meeting} onUpdated={onUpdated} />
         {meeting?.inviteUrl && <p className="t-cap" style={{ width: "100%", margin: 0 }}>{inviteSharingNotice}</p>}
+          </div>
+        </details>
         {copyError && <span role="alert" className="t-cap" style={{ color: "var(--color-error)", width: "100%" }}>{copyError}</span>}
       </div>
     </div>
@@ -334,6 +321,7 @@ function PageTabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
       ] as const).map(({ key, label }) => (
         <button
           key={key}
+          aria-pressed={tab === key}
           onClick={() => setTab(key)}
           style={{
             height: 40, padding: "0 18px",
@@ -347,7 +335,6 @@ function PageTabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
             transition: "background 160ms, color 160ms",
           }}
         >
-          <Clock size={15} color={tab === key ? "var(--color-primary)" : "var(--color-text-2)"} />
           {label}
         </button>
       ))}
@@ -411,10 +398,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
     ? voteDetails?.slots.find((slot) => slot.slotId === pickedData.slotId)?.votes ?? []
     : [];
 
-  const respondedCount = meeting?.respondedCount ?? 0;
-  const participantCount = meeting?.participantCount ?? 0;
   const waiting = voteDetails?.participants.filter((person) => !person.hasResponded);
-  const pct = participantCount > 0 ? Math.round((respondedCount / participantCount) * 100) : 0;
 
   // 에러: 빈 상태로 위장하지 않고 명시 + 재시도.
   if (error) {
@@ -438,6 +422,20 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
       </div>
     );
   }
+  if (meeting?.respondedCount === 0 && !voteDetailsError && !voteDetails?.participants.some(p => p.hasResponded)) {
+    return (
+      <div className="card sky-empty">
+        <Mascot pose="wait" />
+        <h2 className="t-h3">{meeting.participantCount ? "아직 응답이 없어요" : "아직 참여자가 없어요"}</h2>
+        <p className="t-body2">{meeting.status !== "COLLECTING" ? "응답 없이 마감된 모임이에요."
+          : meeting.participantCount ? "첫 응답이 도착하면 시간표를 볼 수 있어요." : "함께할 분들에게 초대 링크를 보내 보세요."}</p>
+        {waiting && waiting.length > 0 && (
+          <div className="empty-waiting">미응답 {waiting.length}명 · {waiting.map(p =>
+            <ParticipantName key={p.participantId} name={p.guestName} />)}</div>
+        )}
+      </div>
+    );
+  }
   if (slots.length === 0) {
     return (
       <div className="card" style={{ padding: 48, textAlign: "center" }}>
@@ -453,22 +451,22 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 22, flexWrap: "wrap" as const, gap: 12 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.3 }}>언제 가장 많이 모일 수 있을까요?</h2>
-            <p className="t-body2" style={{ marginTop: 6 }}>한 칸은 1시간이에요. 색이 진할수록 더 많은 사람이 가능해요. 칸을 눌러 참여자를 확인하세요.</p>
+            <p className="t-body2" style={{ marginTop: 6 }}>시간을 누르면 참여자를 확인할 수 있어요.</p>
           </div>
           {/* 범례 */}
           <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 12, color: "var(--color-text-2)", flexWrap: "wrap" as const }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span style={{ display: "inline-flex", borderRadius: 4, overflow: "hidden", border: "1px solid var(--color-line)" }}>
-                <span style={{ width: 18, height: 14, background: "rgba(214,231,255,0.55)", display: "block" }} />
-                <span style={{ width: 18, height: 14, background: "rgba(183,211,255,0.55)", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--we-color-vote-one)", display: "block" }} />
+                <span style={{ width: 18, height: 14, background: "var(--we-color-vote-two)", display: "block" }} />
               </span>
               1–2명 가능
             </span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span style={{ display: "inline-flex", borderRadius: 4, overflow: "hidden", border: "1px solid var(--color-line)" }}>
-                <span style={{ width: 18, height: 14, background: "rgba(26,149,98,0.22)", display: "block" }} />
-                <span style={{ width: 18, height: 14, background: "rgba(26,149,98,0.45)", display: "block" }} />
-                <span style={{ width: 18, height: 14, background: "#1A9562", display: "block" }} />
+                <span style={{ width: 10, height: 14, background: "var(--color-primary)", display: "block" }} />
+                <span style={{ width: 10, height: 14, background: "var(--color-primary)", display: "block" }} />
+                <span style={{ width: 10, height: 14, background: "var(--color-primary)", display: "block" }} />
               </span>
               3명 이상 가능
             </span>
@@ -480,15 +478,12 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
         </div>
 
         <div className="dashboard-table-scroll" style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 5, fontFamily: "inherit", minWidth: 480 }}>
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 5, fontFamily: "inherit", minWidth: 58 + days.length * 72 }}>
             <thead>
               <tr>
                 <th style={{ width: 52 }} />
                 {days.map((d) => (
-                  <th key={d.id} style={{ fontSize: 11, fontWeight: 700, color: "var(--color-text-2)", padding: "4px 0", textAlign: "center" }}>
-                    <div style={{ fontSize: 10, fontWeight: 600, color: "var(--color-text-muted)" }}>{d.weekday}</div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: "var(--color-text)", marginTop: 2 }}>{d.id}</div>
-                  </th>
+                  <th key={d.id} scope="col" className="vote-day">{d.id} ({d.weekday})</th>
                 ))}
               </tr>
             </thead>
@@ -524,7 +519,7 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
                             transition: "outline 80ms, box-shadow 120ms",
                           }}
                         >
-                          {ok > 0 ? ok : ""}
+                          {ok > 0 ? ok : <span aria-hidden="true">–</span>}
                         </button>
                       </td>
                     );
@@ -538,27 +533,14 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
 
       {/* 사이드 레일 */}
       <aside style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        <div className="card tight" style={{ padding: 22 }}>
+        <div className="card tight selected-vote" style={{ padding: 22 }}>
           <div style={{ fontSize: 11, fontWeight: 800, color: "var(--color-text-muted)", textTransform: "uppercase" as const, letterSpacing: "0.06em", marginBottom: 10 }}>선택한 시간</div>
           {pickedData ? (
             <>
               <h3 style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 800, letterSpacing: "-0.025em" }}>
                 {pickedDay} ({pickedWeekday}) {pickedHour}
               </h3>
-              <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" as const }}>
-                <span style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}>
-                  <b style={{ fontSize: 22, fontWeight: 900, color: "var(--color-primary)", letterSpacing: "-0.02em" }}>{pickedData.availableCount}</b>
-                  <span style={{ fontSize: 12, color: "var(--color-primary)" }}>가능</span>
-                </span>
-                <span style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}>
-                  <b style={{ fontSize: 18, fontWeight: 800, color: "var(--color-maybe-text)" }}>{pickedData.maybeCount}</b>
-                  <span style={{ fontSize: 12, color: "var(--color-maybe-text)" }}>애매</span>
-                </span>
-                <span style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}>
-                  <b style={{ fontSize: 18, fontWeight: 800, color: "var(--color-text-muted)" }}>{pickedData.unavailableCount}</b>
-                  <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>불가</span>
-                </span>
-              </div>
+              <p className="t-cap">가능 {pickedData.availableCount}명　애매 {pickedData.maybeCount}명　불가 {pickedData.unavailableCount}명</p>
               {voteDetails && <ParticipantStatusDetails statuses={pickedVotes} details={voteDetails} />}
               {!voteDetails && !voteDetailsError && <div className="skeleton" style={{ height: 56, borderRadius: 8, marginTop: 14 }} />}
               {voteDetailsError && (
@@ -573,28 +555,24 @@ function AggregateTab({ slots, meeting, voteDetails, voteDetailsError, error, on
           )}
         </div>
 
-        <div className="card tight" style={{ padding: 22, position: "relative", overflow: "hidden" }}>
-          <span style={{ position: "absolute", top: -20, right: -16, width: 70, height: 70, borderRadius: 999, background: "var(--color-baby-blue)", opacity: 0.55 }} aria-hidden="true" />
-          <div style={{ fontSize: 11, fontWeight: 800, color: "var(--color-text-muted)", textTransform: "uppercase" as const, letterSpacing: "0.06em", marginBottom: 8 }}>응답 현황</div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 8 }}>
-            <span style={{ fontSize: 28, fontWeight: 900, color: "var(--color-primary)", letterSpacing: "-0.03em" }}>{respondedCount}</span>
-            <span className="t-body2">/ {participantCount}명</span>
-          </div>
-          <div style={{ height: 8, background: "var(--color-bg-2)", borderRadius: 999, overflow: "hidden" }}>
-            <div style={{ width: `${pct}%`, height: "100%", background: "var(--color-primary)", borderRadius: 999 }} />
-          </div>
+        <div className="card tight waiting-list" style={{ padding: 22, position: "relative", overflow: "hidden" }}>
           {waiting && waiting.length > 0 && (
             <p className="t-body2" style={{ marginTop: 12, overflowWrap: "anywhere" }}>
-              <strong>미응답 {waiting.length}명</strong> · {waiting.map((p) => p.guestName).join(", ")}
+              <strong>미응답 {waiting.length}명</strong>
+              <span>{waiting.map((p, i) => (
+                <span key={p.participantId}>{i > 0 && ", "}<ParticipantName name={p.guestName} /></span>
+              ))}</span>
             </p>
           )}
           {voteDetailsError && !pickedData && (
             <Button outline onClick={onVoteDetailsRetry}>미응답자 다시 불러오기</Button>
           )}
+          {waiting?.length === 0 && voteDetails && voteDetails.participants.length > 0 && (
+            <strong className="all-responded"><Check size={16} />{voteDetails.participants.length}명 모두 응답했어요</strong>
+          )}
           {meeting && (
-            <p className="t-cap" style={{ marginTop: 10 }}>
-              마감 {fmtDateLabel(meeting.responseDeadline)} {fmtTime(meeting.responseDeadline)}
-              {meeting.status === "COLLECTING" && ` · ${fmtDeadlineLeft(meeting.responseDeadline)}`}
+            <p className="t-cap">
+              {meeting.status === "COLLECTING" ? `마감까지 ${fmtDeadlineLeft(meeting.responseDeadline)}` : "응답 수집이 마감됐어요."}
             </p>
           )}
         </div>
@@ -701,8 +679,8 @@ function RequiredParticipantsPanel({
 
   return (
     <div className="card tight" style={{ padding: 22 }}>
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-        <div style={{ fontSize: 11, fontWeight: 800, color: "var(--color-text-muted)", textTransform: "uppercase" as const, letterSpacing: "0.06em" }}>필수 참석자</div>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 6 }}>
+        <h3 className="t-h3">필수 참석자</h3>
         {requiredCount > 0 && (
           <span style={{ fontSize: 12, fontWeight: 700, color: "var(--color-accent)" }}>{requiredCount}명 지정됨</span>
         )}
@@ -715,17 +693,19 @@ function RequiredParticipantsPanel({
         {participants.map((p) => (
           <div
             key={p.participantId}
+            className="required-person"
             style={{
-              display: "flex", alignItems: "center", gap: 10,
-              padding: "10px 12px", borderRadius: 10,
-              background: p.isRequired ? "var(--color-accent-soft, rgba(255,107,107,0.08))" : "var(--color-bg)",
-              border: p.isRequired ? "1px solid var(--color-accent)" : "1px solid var(--color-line)",
+              display: "flex", alignItems: "center", gap: 8,
+              padding: "7px 4px", borderRadius: 10,
+              background: p.isRequired ? "var(--color-accent-soft, rgba(255,107,107,0.08))" : "transparent",
+              border: p.isRequired ? "1px solid var(--color-accent)" : "1px solid transparent",
               transition: "background 160ms, border-color 160ms",
             }}
           >
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <span className="person-initial" aria-hidden="true">{Array.from(p.guestName)[0]}</span>
+            <div className="required-identity">
               <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: "-0.015em", color: "var(--color-text)" }}>
-                {p.guestName}
+                <ParticipantName name={p.guestName} />
               </div>
               <div className="t-cap" style={{ marginTop: 1 }}>
                 {p.hasResponded ? "응답 완료" : "미응답"}
@@ -796,13 +776,17 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
     });
     return map;
   }, [recs]);
-  const leading = dates.length > 0 ? new Date(`${dates[0]}T12:00:00Z`).getUTCDay() : 0;
+  const first = new Date(`${meeting.startDate}T12:00:00Z`);
+  const monthStart = new Date(first);
+  monthStart.setUTCDate(1);
+  const leading = monthStart.getUTCDay();
+  const [year, month] = meeting.startDate.split("-").map(Number);
 
   return (
     <div className="card recommendation-calendar" style={{ padding: 24 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, marginBottom: 18 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em" }}>추천 순위 달력</h2>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em" }}>{year}년 {month}월{meeting.endDate.slice(0, 7) !== meeting.startDate.slice(0, 7) && ` – ${Number(meeting.endDate.slice(5, 7))}월`}</h2>
           <p className="t-cap" style={{ marginTop: 5 }}>순위가 있는 날짜를 누르면 상세 시간이 바뀌어요.</p>
         </div>
         <span className="pill ok">추천 {recs.length}개</span>
@@ -812,6 +796,9 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
       </div>
       <div className="recommendation-calendar-grid">
         {Array.from({ length: leading }).map((_, index) => <span key={`blank-${index}`} />)}
+        {Array.from({ length: first.getUTCDate() - 1 }, (_, i) =>
+          <span key={i} className="calendar-outside" aria-hidden="true">{i + 1}</span>
+        )}
         {dates.map((date) => {
           const dayRecs = recsByDate.get(date) ?? [];
           const [, month, day] = date.split("-").map(Number);
@@ -825,7 +812,7 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
               className={`recommendation-calendar-day${active ? " active" : ""}`}
               aria-label={`${month}월 ${day}일${dayRecs.length ? ` 추천 ${dayRecs.map((rec) => `${rec.rank}순위`).join(", ")}` : " 추천 없음"}`}
             >
-              <span className="recommendation-calendar-date">{day === 1 || date === dates[0] ? `${month}.${day}` : day}</span>
+              <span className="recommendation-calendar-date">{day === 1 && date !== dates[0] ? `${month}.${day}` : day}</span>
               <span className="recommendation-calendar-ranks">
                 {dayRecs.slice(0, 2).map((rec) => <span key={rec.rank} className={`recommendation-rank rank-${rec.rank}`}>{rec.rank}위</span>)}
                 {dayRecs.length > 2 && <span className="recommendation-more">+{dayRecs.length - 2}</span>}
@@ -835,6 +822,38 @@ function RecommendationCalendar({ meeting, recs, selected, onSelect }: {
         })}
       </div>
     </div>
+  );
+}
+
+function RankedTimes({ title, times, selected, onSelect, hasRequired }: {
+  title: string;
+  times: ApiRec[];
+  selected: number;
+  onSelect: (rank: number) => void;
+  hasRequired?: boolean;
+}) {
+  return (
+    <section className="other-times">
+      <h3>{title}</h3>
+      <div className="rank-table">
+        <div className="rank-heading" aria-hidden="true">
+          <span>순위</span><span>날짜와 시간</span><span>가능</span><span>애매</span><span>불가</span>
+        </div>
+        {times.map(item => (
+          <button type="button" key={item.recommendationId} aria-pressed={item.rank === selected}
+            onClick={() => onSelect(item.rank)}
+            aria-label={`${item.rank}순위 ${fmtDateLabel(item.startAt)} ${fmtTime(item.startAt)} – ${fmtTime(item.endAt)}, 가능 ${item.availableCount}명, 애매 ${item.maybeCount}명, 불가 ${item.unavailableCount}명${hasRequired && item.requiredParticipantSatisfied ? ", 필수 참석자 모두 가능" : ""}`}>
+            <b>{item.rank}</b>
+            <span>
+              <small>{formatInTimeZone(item.startAt, TZ, "M월 d일 (EEE)", { locale: ko })}</small>
+              {fmtTime(item.startAt)} – {fmtTime(item.endAt)}
+              {hasRequired && item.requiredParticipantSatisfied && <small>필수 참석자 모두 가능</small>}
+            </span>
+            <b>{item.availableCount}</b><b>{item.maybeCount}</b><b>{item.unavailableCount}</b>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -849,7 +868,6 @@ function RecommendationsTab({
   onVoteDetailsRetry,
   onConfirmed,
   onStale,
-  onRecommendationsChanged,
   onParticipantsChanged,
 }: {
   recs: ApiRec[] | null;
@@ -862,7 +880,6 @@ function RecommendationsTab({
   onVoteDetailsRetry: () => void;
   onConfirmed: () => void;
   onStale: () => void;
-  onRecommendationsChanged: () => void;
   onParticipantsChanged: () => void;
 }) {
   const [selected, setSelected] = useState(1);
@@ -915,7 +932,8 @@ function RecommendationsTab({
   if (!meeting.respondedCount || recs.length === 0) {
     return (
       <div className="recommendations-grid">
-        <div className="card" style={{ padding: 48, textAlign: "center" }}>
+        <div className="card sky-empty">
+          <Mascot pose="wait" />
           <h2 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>
             {expired ? "확정할 수 있는 추천 시간이 없어요" : meeting.respondedCount ? "아직 추천 결과가 없어요" : "아직 응답이 없어요"}
           </h2>
@@ -924,15 +942,8 @@ function RecommendationsTab({
               : meeting.respondedCount ? "추천 결과를 다시 불러와 주세요."
               : meeting.status === "COLLECTING" ? "위의 링크를 공유해 첫 응답을 받아보세요." : "응답 없이 마감되어 일정을 확정할 수 없어요."}
           </p>
-          {meeting.respondedCount > 0 && <Button outline onClick={onRetry}>다시 불러오기</Button>}
+          {!expired && <Button outline onClick={meeting.respondedCount ? onRetry : onParticipantsChanged}>다시 불러오기</Button>}
         </div>
-        <aside style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <RequiredParticipantsPanel
-            meetingId={meetingId}
-            onRecommendationsChanged={onRecommendationsChanged}
-            onParticipantsChanged={onParticipantsChanged}
-          />
-        </aside>
       </div>
     );
   }
@@ -1001,7 +1012,8 @@ function RecommendationsTab({
         onCancel={(e) => { if (confirming) e.preventDefault(); }}
         style={{ margin: "auto", padding: 24, border: 0, borderRadius: 22, width: "min(400px, 92vw)", color: "var(--color-text)" }}>
         <h2 id="confirm-time-title" className="t-h3">이 시간으로 확정할까요?</h2>
-        <p style={{ marginTop: 16, color: "var(--color-primary)", fontWeight: 800 }}>
+        <p className="sky-confirm-time">
+          <span aria-hidden="true">{formatInTimeZone(rec.startAt, TZ, "d")}</span>
           {fmtDateLabel(rec.startAt)} · {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
         </p>
         <div id="confirm-time-warning" style={{ marginTop: 12 }}>
@@ -1018,9 +1030,9 @@ function RecommendationsTab({
           </Button>
         </div>
       </dialog>
-      <p className="t-body2" style={{ marginBottom: 14 }}>
-        히트맵은 1시간씩 집계해요. 추천 결과의 ‘가능’은 {meeting.durationHours}시간 내내 가능한 인원이에요.
-      </p>
+      {meeting.durationHours > 1 && (
+        <p className="t-body2" style={{ marginBottom: 12 }}>추천 인원은 {meeting.durationHours}시간 내내 가능한 사람만 집계해요.</p>
+      )}
       {recs.length < (recommendations?.length ?? 0) && (
         <p role="status" className="t-cap" style={{ marginBottom: 12 }}>이미 시작한 시간은 제외했어요. 확정할 시간을 확인해 주세요.</p>
       )}
@@ -1030,28 +1042,19 @@ function RecommendationsTab({
       </div>
       <div className="recommendations-grid">
       {/* LEFT */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className={view === "list" ? "ranked-times" : "calendar-times"} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         {view === "calendar" && meeting ? (
           <>
             <RecommendationCalendar meeting={meeting} recs={recs} selected={rec.rank} onSelect={setSelected} />
-            <div className="card tight" style={{ display: "grid", gap: 8 }}>
-              <strong>{fmtDateLabel(rec.startAt)} 추천 시간</strong>
-              {recs.filter(item => formatInTimeZone(item.startAt, TZ, "yyyy-MM-dd") === formatInTimeZone(rec.startAt, TZ, "yyyy-MM-dd"))
-                .map(item => (
-                  <button type="button" key={item.recommendationId} className="btn outline"
-                    aria-pressed={item.rank === rec.rank} onClick={() => setSelected(item.rank)}
-                    style={{ height: "auto", display: "grid", gap: 3, padding: 10, whiteSpace: "normal",
-                      background: item.rank === rec.rank ? "var(--color-primary-soft)" : "var(--color-surface)" }}>
-                    <span>{item.rank}순위 · {fmtTime(item.startAt)} – {fmtTime(item.endAt)}</span>
-                    <span className="t-cap">가능 {item.availableCount} · 애매 {item.maybeCount} · 불가 {item.unavailableCount}</span>
-                  </button>
-                ))}
-            </div>
+            <RankedTimes title={fmtDateLabel(rec.startAt) + " 추천 시간"}
+              times={recs.filter(item => formatInTimeZone(item.startAt, TZ, "yyyy-MM-dd") === formatInTimeZone(rec.startAt, TZ, "yyyy-MM-dd"))}
+              selected={rec.rank} onSelect={setSelected} hasRequired={hasRequired} />
             <div className="card recommendation-primary-action" style={{ padding: 16 }}>
               <div className="t-cap" style={{ color: "var(--color-primary)", fontWeight: 800 }}>{rec.rank}순위 선택</div>
               <div style={{ fontSize: 15, fontWeight: 800, margin: "4px 0 12px" }}>
                 {formatInTimeZone(rec.startAt, TZ, "M.d (EEE)", { locale: ko })} {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
               </div>
+              {view === "calendar" && voteDetails && <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />}
               {confirmAlert}
               <Button block primary disabled={confirming} onClick={openConfirmation}>
                 {confirming ? "확정 중…" : "이 시간으로 확정"}
@@ -1061,9 +1064,9 @@ function RecommendationsTab({
         ) : (
           <>
         {/* 히어로 카드 */}
-        <div className="card emphasis" style={{ position: "relative", display: "flex", gap: 28, padding: 32 }}>
+        <div className="card best-time">
           <span style={{
-            position: "absolute", top: -12, left: 24,
+            position: "absolute", top: 14, left: 18,
             background: "var(--color-primary)", color: "#fff",
             fontSize: 12, fontWeight: 800, padding: "5px 12px",
             borderRadius: 999, letterSpacing: "-0.005em",
@@ -1072,6 +1075,7 @@ function RecommendationsTab({
           </span>
 
           <div style={{ flex: 1, minWidth: 0 }}>
+            <span className="date-leaf" aria-hidden="true">{formatInTimeZone(rec.startAt, TZ, "d")}</span>
             <div className="t-body2">{fmtDateLabel(rec.startAt)}</div>
             <h2 style={{ margin: "6px 0 0", fontSize: "clamp(20px, 6.5vw, 36px)", fontWeight: 900, letterSpacing: "-0.045em", lineHeight: 1.15 }}>
               {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
@@ -1092,6 +1096,7 @@ function RecommendationsTab({
                 </span>
               )}
             </div>}
+            {voteDetails && <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />}
             <div className="recommendation-primary-action" style={{ marginTop: 16 }}>
               {confirmAlert}
               <Button block primary disabled={confirming} onClick={openConfirmation}>
@@ -1101,63 +1106,13 @@ function RecommendationsTab({
           </div>
         </div>
 
-        {voteDetails && (
-          <div className="card tight" style={{ padding: 20 }}>
-            <h3 className="t-h3">이 시간의 참여자</h3>
-            <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />
-          </div>
-        )}
 
-        {/* 순위 목록 */}
-        <div>
-          <div style={{ fontSize: 11, fontWeight: 800, color: "var(--color-text-muted)", textTransform: "uppercase" as const, letterSpacing: "0.06em", marginBottom: 12 }}>다른 추천 시간</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {recs.map((r) => (
-              <button
-                key={r.rank}
-                type="button"
-                onClick={() => setSelected(r.rank)}
-                style={{
-                  width: "100%", textAlign: "left",
-                  background: rec.rank === r.rank ? "var(--color-primary-soft)" : "var(--color-surface)",
-                  border: rec.rank === r.rank ? "1.5px solid var(--color-primary)" : "1px solid var(--color-line)",
-                  borderRadius: 16, padding: "14px 18px",
-                  display: "flex", alignItems: "center", gap: 14,
-                  fontFamily: "inherit", cursor: "pointer",
-                  transition: "background 160ms, border-color 160ms",
-                }}
-              >
-                <span style={{
-                  background: r.rank === 1 ? "var(--color-primary)" : "var(--color-bg-2)",
-                  color: r.rank === 1 ? "#fff" : "var(--color-text-2)",
-                  fontSize: 12, fontWeight: 800, padding: "5px 10px",
-                  borderRadius: 999, flex: "none",
-                }}>{r.rank}순위</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: "-0.02em" }}>
-                    {formatInTimeZone(r.startAt, TZ, "M.d (EEE)", { locale: ko })} {fmtTime(r.startAt)} – {fmtTime(r.endAt)}
-                  </div>
-                  <div style={{ fontSize: 12, marginTop: 3, color: "var(--color-text-2)" }}>
-                    <b style={{ color: "var(--color-primary)" }}>가능 {r.availableCount}</b>
-                    {" · "}<span style={{ color: "var(--color-maybe-text)" }}>애매 {r.maybeCount}</span>
-                    {" · "}<span style={{ color: "var(--color-text-muted)" }}>불가 {r.unavailableCount}</span>
-                  </div>
-                </div>
-                {hasRequired && r.requiredParticipantSatisfied && <span className="pill ok" style={{ height: 24, padding: "0 10px", fontSize: 11, flex: "none" }}>필수 OK</span>}
-                <span style={{ color: rec.rank === r.rank ? "var(--color-primary)" : "var(--color-text-muted)", fontSize: 18, transition: "color 160ms, transform 160ms", transform: rec.rank === r.rank ? "translateX(2px)" : "none" }}>›</span>
-              </button>
-            ))}
-          </div>
-        </div>
+
+        <RankedTimes title="다른 추천 시간" times={recs} selected={rec.rank} onSelect={setSelected} hasRequired={hasRequired} />
           </>
         )}
 
-        {view === "calendar" && voteDetails && (
-          <div className="card tight" style={{ padding: 20 }}>
-            <h3 className="t-h3">{rec.rank}순위 참여자</h3>
-            <ParticipantStatusDetails statuses={recommendationStatuses} details={voteDetails} />
-          </div>
-        )}
+
         {voteDetailsError && (
           <div className="card tight" style={{ padding: 20 }}>
             <p role="alert" className="t-body2" style={{ marginBottom: 10 }}>참여자 상세를 불러오지 못했어요.</p>
@@ -1166,32 +1121,6 @@ function RecommendationsTab({
         )}
       </div>
 
-      {/* RIGHT — 확정 패널 */}
-      <aside style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        <div className="card tight recommendation-confirm-panel" style={{ padding: 22, position: "relative", overflow: "hidden" }}>
-          <span style={{ position: "absolute", left: 0, top: 18, bottom: 18, width: 3, borderRadius: 3, background: "var(--color-primary)" }} aria-hidden="true" />
-          <div className="t-cap" style={{ fontWeight: 800, color: "var(--color-primary)", textTransform: "uppercase" as const, letterSpacing: "0.06em" }}>이 시간으로</div>
-          <h3 style={{ margin: "4px 0 2px", fontSize: 20, fontWeight: 800, letterSpacing: "-0.025em" }}>
-            {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
-          </h3>
-          <p className="t-cap" style={{ marginBottom: 14 }}>{fmtDateLabel(rec.startAt)}</p>
-          {confirmAlert}
-          <Button
-            block primary
-            disabled={confirming}
-            leftIcon={<Check size={18} color="#fff" stroke={2.5} />}
-            onClick={openConfirmation}
-          >
-            {confirming ? "확정 중…" : "이 시간으로 확정"}
-          </Button>
-        </div>
-
-        <RequiredParticipantsPanel
-          meetingId={meetingId}
-          onRecommendationsChanged={onRecommendationsChanged}
-          onParticipantsChanged={onParticipantsChanged}
-        />
-      </aside>
       </div>
 
     </div>
@@ -1261,7 +1190,9 @@ function Dashboard({ mid, tab, setTab }: {
           router.replace(`/meetings/${mid}/confirmed`);
           return;
         }
-        setMeeting(data);
+        setMeeting(data.status === "COLLECTING" && Date.parse(data.responseDeadline) <= Date.now()
+          ? { ...data, status: "READY_TO_CONFIRM" }
+          : data);
       })
       .catch((e: unknown) => {
         if (request !== meetingRequest.current) return;
@@ -1368,7 +1299,7 @@ function Dashboard({ mid, tab, setTab }: {
   }
 
   return (
-    <div style={{ minHeight: "100dvh", background: "var(--color-bg)" }}>
+    <div className="sky-dashboard">
       <AppHeader />
 
       <main className="dashboard-main" style={{ maxWidth: 1200, margin: "0 auto", padding: "28px 32px 96px" }}>
@@ -1385,7 +1316,8 @@ function Dashboard({ mid, tab, setTab }: {
           <span style={{ color: "var(--color-text)", fontWeight: 700 }}>{meeting?.title ?? "–"}</span>
         </div>
 
-        {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <>
+        {meeting && (meeting.status === "COLLECTING" || meeting.status === "READY_TO_CONFIRM") ? <div className={`dashboard-layout ${tab}`}>
+          <div className="dashboard-overview">
           <MeetingHero
             meeting={meeting}
             onRenew={handleRenewal}
@@ -1402,6 +1334,7 @@ function Dashboard({ mid, tab, setTab }: {
             <button className="chip" onClick={() => setReviewAgain(false)}>확인</button>
           </p>}
           <PageTabs tab={tab} setTab={setTab} />
+          </div>
 
           {tab === "aggregate"
             ? <AggregateTab key={revision} slots={agg} meeting={meeting} voteDetails={voteDetails} voteDetailsError={voteDetailsError} error={aggError} onRetry={loadAggregate} onVoteDetailsRetry={loadVoteDetails} />
@@ -1416,12 +1349,17 @@ function Dashboard({ mid, tab, setTab }: {
                   onRetry={refreshRecommendations}
                   onVoteDetailsRetry={loadVoteDetails}
                   onConfirmed={() => setRecs([])}
-                  onRecommendationsChanged={refreshRecommendations}
                   onParticipantsChanged={refresh}
                   onStale={() => { setReviewAgain(true); refresh(); }}
                 />
               )}
-        </> : meeting && (
+          {tab === "recommendations" && (
+            <aside className="required-list">
+              <RequiredParticipantsPanel key={revision} meetingId={mid}
+                onRecommendationsChanged={refreshRecommendations} onParticipantsChanged={refresh} />
+            </aside>
+          )}
+        </div> : meeting && (
           <div className="card">
             <h1 className="t-h2">{meeting.title}</h1>
             <p className="t-body2">아직 응답 수집을 시작하지 않았어요.</p>

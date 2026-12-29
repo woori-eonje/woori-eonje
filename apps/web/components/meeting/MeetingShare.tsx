@@ -28,7 +28,7 @@ export function MeetingShare({ meeting, kind, busy }: { meeting: MeetingDetail; 
   }, [result]);
   if (!shareCard(meeting, kind)) return null;
   return <>
-    <Button outline size="sm" disabled={busy} onClick={() => setOpen(true)}>
+    <Button variant={result ? "primary" : "outline"} size={result ? undefined : "sm"} disabled={busy} onClick={() => setOpen(true)}>
       {result ? "확정 일정 공유" : "미응답자에게 알리기"}
     </Button>
     {open && !busy && <ShareDialog key={meeting.inviteUrl} id={meeting.meetingId} kind={kind} close={() => setOpen(false)} />}
@@ -110,7 +110,7 @@ function ShareDialog({ id, kind, close }: { id: number; kind: ShareKind; close: 
   }
 
   return (
-    <dialog ref={ref} aria-labelledby="share-title" onCancel={close}
+    <dialog className="sky-share" ref={ref} aria-labelledby="share-title" onCancel={close}
       style={{ margin: "auto", padding: 22, width: "min(400px, 92vw)", borderRadius: 20, color: "var(--color-text)" }}>
       <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
         <h2 className="t-h3" id="share-title">{kind === "result" ? "확정 일정을 공유할까요?" : "응답을 부탁해 볼까요?"}</h2>
@@ -120,16 +120,21 @@ function ShareDialog({ id, kind, close }: { id: number; kind: ShareKind; close: 
         </> : !current ? <p role="status">공유할 내용을 확인하고 있어요.</p>
           : !card ? <p role="status">{kind === "result" ? "확정된 일정을 확인할 수 없어요." : "응답이 마감됐거나 미응답자가 없어요."}</p>
           : <>
-            <p className="card tight" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{card.text}</p>
+            <div className="share-letter">
+              {kind !== "result" && <small>INVITATION</small>}
+              <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{card.text}</p>
             <input readOnly aria-label="공유할 링크" className="input" value={current.inviteUrl} onFocus={e => e.target.select()} />
+            </div>
             <p className="t-cap">{inviteSharingNotice}</p>
             {appKey && <Script src="https://t1.kakaocdn.net/kakao_js_sdk/2.8.5/kakao.min.js"
               integrity="sha384-v6JKY3z4FUkWq21oZDHZe74YvuPk/WUrVLrDHTBojHXClOSa3iXy7sCXPY1jkFbj"
               crossOrigin="anonymous" onReady={initialize} onError={() => setNotice(fallback)} />}
             {sdk && <Button block disabled={!sdk} style={{ background: "#fee500", color: "#191919" }}
               onClick={() => share("kakao")}>카카오톡으로 공유</Button>}
+            <div className="share-options">
             {typeof navigator.share === "function" && <Button block outline onClick={() => share("device")}>기기로 공유</Button>}
             <Button block outline onClick={() => share("copy")}>공유 문구 복사</Button>
+            </div>
           </>}
         {notice && <p className="t-cap" role="status">{notice}</p>}
         <Button block secondary onClick={close}>닫기</Button>

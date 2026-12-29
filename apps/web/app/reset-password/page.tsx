@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Logo } from "@/components/primitives";
+import { AuthShell } from "@/components/AuthShell";
 import { clearToken, ApiError } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errors";
 import { resetPassword } from "@/lib/auth";
@@ -58,168 +58,128 @@ function ResetPasswordForm() {
   };
 
   return (
-    <div className="screen white" style={{ background: "var(--color-bg)" }}>
-      <main
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          padding: "40px 20px",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "center", marginBottom: 32 }}>
-          <Logo size={36} />
-        </div>
+    <AuthShell>
+      <div>
+        {!token ? (
+          <>
+            <div>
+              <h1 className="t-h2" style={{ marginBottom: 6 }}>
+                링크를 확인해 주세요
+              </h1>
+              <p className="t-body2">비밀번호 재설정 정보가 없어요. 이메일로 받은 링크를 다시 열어 주세요.</p>
+            </div>
+            <Link className="btn primary block" href="/forgot-password">
+              재설정 링크 다시 받기
+            </Link>
+          </>
+        ) : completed ? (
+          <>
+            <div
+              aria-hidden="true"
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 16,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: "var(--color-primary-soft)",
+                color: "var(--color-primary)",
+                fontSize: 22,
+                fontWeight: 900,
+              }}
+            >
+              ✓
+            </div>
+            <div>
+              <h1 className="t-h2" style={{ marginBottom: 6 }}>
+                비밀번호를 바꿨어요
+              </h1>
+              <p className="t-body2">새 비밀번호로 로그인해 주세요.</p>
+            </div>
+            <button type="button" className="btn primary block" onClick={() => router.replace("/login")}>
+              로그인하기
+            </button>
+          </>
+        ) : (
+          <>
+            <div>
+              <h1 className="t-h2" style={{ marginBottom: 6 }}>
+                새 비밀번호 설정
+              </h1>
+              <p className="t-body2">앞으로 로그인할 때 사용할 비밀번호를 입력해 주세요.</p>
+            </div>
 
-        <div
-          className="card"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 20,
-            maxWidth: 440,
-            margin: "0 auto",
-            width: "100%",
-          }}
-        >
-          {!token ? (
-            <>
-              <div>
-                <h1 className="t-h2" style={{ marginBottom: 6 }}>링크를 확인해 주세요</h1>
-                <p className="t-body2">
-                  비밀번호 재설정 정보가 없어요. 이메일로 받은 링크를 다시 열어 주세요.
-                </p>
-              </div>
-              <Link className="btn primary block" href="/forgot-password">
-                재설정 링크 다시 받기
-              </Link>
-            </>
-          ) : completed ? (
-            <>
-              <div
-                aria-hidden="true"
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <label htmlFor="new-password">
+                새 비밀번호<small>8~72자</small>
+              </label>
+              <input
+                id="new-password"
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                placeholder="새 비밀번호를 입력해 주세요"
+                minLength={8}
+                maxLength={72}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoFocus
+              />
+              <p
+                hidden={!password.length || passwordValid}
+                className="t-cap"
                 style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 16,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: "var(--color-primary-soft)",
-                  color: "var(--color-primary)",
-                  fontSize: 22,
-                  fontWeight: 900,
+                  color: password.length > 0 && !passwordValid ? "var(--color-error)" : "var(--color-text-2)",
                 }}
               >
-                ✓
-              </div>
-              <div>
-                <h1 className="t-h2" style={{ marginBottom: 6 }}>비밀번호를 바꿨어요</h1>
-                <p className="t-body2">새 비밀번호로 로그인해 주세요.</p>
-              </div>
-              <button
-                type="button"
-                className="btn primary block"
-                onClick={() => router.replace("/login")}
-              >
-                로그인하기
-              </button>
-            </>
-          ) : (
-            <>
-              <div>
-                <h1 className="t-h2" style={{ marginBottom: 6 }}>새 비밀번호 설정</h1>
-                <p className="t-body2">앞으로 로그인할 때 사용할 비밀번호를 입력해 주세요.</p>
-              </div>
+                8~72자로 입력해 주세요.
+              </p>
+            </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label htmlFor="new-password" style={{ fontSize: 13, fontWeight: 700 }}>
-                  새 비밀번호
-                </label>
-                <input
-                  id="new-password"
-                  className="input"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="8자 이상"
-                  minLength={8}
-                  maxLength={72}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoFocus
-                />
-                <p
-                  className="t-cap"
-                  style={{
-                    color: password.length > 0 && !passwordValid
-                      ? "var(--color-error)"
-                      : "var(--color-text-2)",
-                  }}
-                >
-                  8~72자로 입력해 주세요.
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <label htmlFor="new-password-confirm">새 비밀번호 확인</label>
+              <input
+                id="new-password-confirm"
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                placeholder="한 번 더 입력해 주세요"
+                maxLength={72}
+                value={passwordConfirm}
+                onChange={(event) => setPasswordConfirm(event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && handleSubmit()}
+              />
+              {passwordConfirm.length > 0 && !passwordsMatch && (
+                <p className="t-cap" style={{ color: "var(--color-error)" }}>
+                  비밀번호가 서로 달라요.
                 </p>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label htmlFor="new-password-confirm" style={{ fontSize: 13, fontWeight: 700 }}>
-                  새 비밀번호 확인
-                </label>
-                <input
-                  id="new-password-confirm"
-                  className="input"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="한 번 더 입력해 주세요"
-                  maxLength={72}
-                  value={passwordConfirm}
-                  onChange={(event) => setPasswordConfirm(event.target.value)}
-                  onKeyDown={(event) => event.key === "Enter" && handleSubmit()}
-                />
-                {passwordConfirm.length > 0 && !passwordsMatch && (
-                  <p className="t-cap" style={{ color: "var(--color-error)" }}>
-                    비밀번호가 서로 달라요.
-                  </p>
-                )}
-              </div>
-
-              {error && (
-                <div
-                  role="alert"
-                  style={{
-                    background: "var(--color-error-soft)",
-                    color: "var(--color-error)",
-                    borderRadius: 10,
-                    padding: "10px 14px",
-                    fontSize: 13,
-                    fontWeight: 600,
-                  }}
-                >
-                  {error}
-                </div>
               )}
+            </div>
 
-              <button
-                type="button"
-                className="btn primary block"
-                disabled={!valid || loading}
-                onClick={handleSubmit}
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  background: "var(--color-error-soft)",
+                  color: "var(--color-error)",
+                  borderRadius: 10,
+                  padding: "10px 14px",
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
               >
-                {loading ? "변경 중..." : "비밀번호 변경"}
-              </button>
-            </>
-          )}
-        </div>
+                {error}
+              </div>
+            )}
 
-        <div style={{ textAlign: "center", marginTop: 20 }}>
-          <Link
-            href="/login"
-            style={{ fontSize: 13, color: "var(--color-text-muted)", textDecoration: "none" }}
-          >
-            ← 로그인으로 돌아가기
-          </Link>
-        </div>
-      </main>
-    </div>
+            <button type="button" className="btn primary block" disabled={!valid || loading} onClick={handleSubmit}>
+              {loading ? "변경 중..." : "비밀번호 변경"}
+            </button>
+          </>
+        )}
+      </div>
+      <Link href="/login">← 로그인으로 돌아가기</Link>
+    </AuthShell>
   );
 }

@@ -1,3 +1,4 @@
+import { ConfirmAction } from "@/components/ConfirmAction";
 import { useMemo, useRef, useState } from "react";
 import type { DayGroup } from "@/lib/availability";
 import type { SlotState } from "@/types/meeting";
@@ -29,8 +30,10 @@ export function WeeklyPattern({ days, startHour, picks, onApply }: {
   ];
   const result = applyWeek(cells, week, picks, overwrite);
   const total = result.added + result.changed;
+  const [confirming, setConfirming] = useState(false);
   function apply() {
-    if (!total || (result.changed && !window.confirm("기존 응답 " + result.changed + "칸이 바뀌어요. 적용할까요?"))) return;
+    setConfirming(false);
+    if (!total) return;
     onApply(result.next);
     setMessage(total + "칸에 적용했어요. 날짜별로 수정한 뒤 제출해 주세요.");
     if (panel.current) {
@@ -77,9 +80,13 @@ export function WeeklyPattern({ days, startHour, picks, onApply }: {
           <label className="t-body2"><input type="checkbox" checked={overwrite}
             onChange={e => setOverwrite(e.target.checked)} /> 기존 선택도 덮어쓰기</label>
           <p role="status" className="t-cap">추가 {result.added}칸 · 변경 {result.changed}칸 · 기존 선택 유지 {result.skipped}칸</p>
-          <Button block primary disabled={!total} onClick={apply}>기간 전체에 적용</Button>
+          <Button block primary disabled={!total} onClick={() => result.changed ? setConfirming(true) : apply()}>기간 전체에 적용</Button>
         </div>
       </details>
+      {confirming && <ConfirmAction title="기존 응답을 덮어쓸까요?" action="덮어쓰기"
+        onCancel={() => setConfirming(false)} onConfirm={apply}>
+        선택한 주간 패턴으로 기존 응답 {result.changed}칸이 바뀌어요.
+      </ConfirmAction>}
       {message && <p role="status" className="t-cap">{message}</p>}
     </div>
   );

@@ -37,6 +37,7 @@ export function useRestoreLimit(name: string) {
   return {
     record,
     seconds,
+    canRetry: until > 0 && !seconds,
     reason: pin >= network ? "PIN을 여러 번 틀려서 잠겼어요." : "같은 네트워크에서 재시도 요청이 많아요.",
   };
 }
