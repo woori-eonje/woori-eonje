@@ -59,7 +59,7 @@ export function WaitingScreen({ vm }: { vm: InviteVM }) {
         <button className="btn primary" disabled={pending} onClick={() => startTransition(() => router.refresh())}>
           {pending ? "확인 중…" : "확정 여부 확인"}
         </button>
-        <Link href="/" className="btn outline">홈으로 가기</Link>
+        <Link prefetch={false} href="/" className="btn outline">홈으로 가기</Link>
         </div>
       </div>
     </main>

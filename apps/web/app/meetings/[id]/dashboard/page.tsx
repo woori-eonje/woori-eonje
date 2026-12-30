@@ -109,13 +109,13 @@ function AppHeader() {
       padding: "0 32px",
       position: "sticky", top: 0, zIndex: 10,
     }}>
-      <Link href="/meetings" style={{ display: "flex", alignItems: "center", textDecoration: "none" }}>
+      <Link prefetch={false} href="/meetings" style={{ display: "flex", alignItems: "center", textDecoration: "none" }}>
         ‹　내 모임
       </Link>
 
       {/* 내비게이션 */}
       <nav className="dashboard-nav" style={{ display: "flex", gap: 4, marginLeft: 24 }}>
-        <Link href="/meetings" style={{
+        <Link prefetch={false} href="/meetings" style={{
           height: 36, padding: "0 16px",
           display: "inline-flex", alignItems: "center",
           color: "var(--color-primary)",
@@ -1320,7 +1320,7 @@ function Dashboard({ mid, tab, setTab }: {
         )}
         {/* 브레드크럼 */}
         <div className="dashboard-breadcrumb" style={{ fontSize: 13, color: "var(--color-text-2)", letterSpacing: "-0.01em", marginBottom: 18 }}>
-          <Link href="/meetings" style={{ color: "var(--color-text-muted)", textDecoration: "none" }}>내 모임</Link>
+          <Link prefetch={false} href="/meetings" style={{ color: "var(--color-text-muted)", textDecoration: "none" }}>내 모임</Link>
           <span style={{ margin: "0 6px", color: "var(--color-text-muted)" }}>›</span>
           <span style={{ color: "var(--color-text)", fontWeight: 700 }}>{meeting?.title ?? "–"}</span>
         </div>
@@ -1372,7 +1372,7 @@ function Dashboard({ mid, tab, setTab }: {
           <div className="card">
             <h1 className="t-h2">{meeting.title}</h1>
             <p className="t-body2">아직 응답 수집을 시작하지 않았어요.</p>
-            <Link className="btn outline" href="/meetings">내 모임으로</Link>
+            <Link prefetch={false} className="btn outline" href="/meetings">내 모임으로</Link>
           </div>
         )}
       </main>

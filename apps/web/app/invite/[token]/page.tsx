@@ -24,7 +24,7 @@ function InfoScreen({ title, body }: { title: string; body: string }) {
         <div className="notice-actions">
           <h2 className="t-h2">{title}</h2>
           <p className="t-body2">{body}</p>
-          <Link className="btn outline" href="/" style={{ marginTop: 16 }}>홈으로 가기</Link>
+          <Link prefetch={false} className="btn outline" href="/" style={{ marginTop: 16 }}>홈으로 가기</Link>
         </div>
       </section>
     </div>

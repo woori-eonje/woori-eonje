@@ -226,7 +226,7 @@ export function InviteJoinView({ token, vm }: { token: string; vm: InviteVM }) {
     />
   );
   const manageLink = isOwner && (
-    <Link className={styles.manage} href={`/meetings/${vm.meetingId}/dashboard`}>모임 관리하기</Link>
+    <Link prefetch={false} className={styles.manage} href={`/meetings/${vm.meetingId}/dashboard`}>모임 관리하기</Link>
   );
   const invitation = (pending = false) => (
     <div className={styles.invitation}>

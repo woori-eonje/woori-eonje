@@ -17,7 +17,7 @@ export function AuthShell({ children, compact = false }: { children: ReactNode; 
           preload
         />
         <Logo className={styles.logo} />
-        <Link href="/">←&nbsp; 홈으로</Link>
+        <Link href="/" prefetch={false}>←&nbsp; 홈으로</Link>
         <p>친구들의 답을 모아 딱 맞는 시간을 찾아요.</p>
       </header>
       <div className={`${styles.panel} ${compact ? styles.compact : ""}`}>{children}</div>
