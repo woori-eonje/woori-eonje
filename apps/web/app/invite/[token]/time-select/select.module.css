@@ -77,7 +77,7 @@
   .week details:not([open]), .quick details:not([open]) { position: static; }
 }
 @media (min-width: 820px) {
-  .page { padding-bottom: 28px; }
+  .page:has(details[open]) { padding-bottom: 28px; }
   .brand { display: block; width: 86%; max-width: 1100px; margin: auto; padding: 18px 0 30px; }
   .layout {
     width: 94%;
