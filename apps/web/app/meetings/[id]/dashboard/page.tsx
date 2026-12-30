@@ -1012,7 +1012,7 @@ function RecommendationsTab({
       <dialog key={rec.recommendationId} ref={confirmDialog} aria-labelledby="confirm-time-title" aria-describedby="confirm-time-warning"
         onCancel={(e) => { if (confirming) e.preventDefault(); }}
         className="sky-time-dialog">
-        <div className="sky-time-body">
+        <div className="sky-time-body" tabIndex={0} role="group" aria-labelledby="confirm-time-title">
           <h2 id="confirm-time-title" className="t-h3">이 시간으로 확정할까요?</h2>
           <div className="sky-confirm-time">
             <span aria-hidden="true">{formatInTimeZone(rec.startAt, TZ, "d")}</span>

@@ -821,6 +821,10 @@ progress::-moz-progress-bar { background: var(--color-primary); }
   .sky-time-dialog[open] { gap: 10px; }
   .sky-confirm-time { margin: 8px 0; padding: 8px 12px; gap: 12px; font-size: 15px; }
 }
+@media (max-height: 300px) {
+  #confirm-time-warning { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 10px; }
+  #confirm-time-warning p:last-child { width: 100%; }
+}
 .sky-confirm-time span, .date-leaf { display: inline-grid; place-content: center; width: 46px; height: 48px; border-radius: 8px; border: 1px solid var(--color-line); border-top: 11px solid var(--color-primary); flex: none; transform: rotate(8deg); background: white; font-size: 23px; font-weight: 800; }
 .date-leaf { float: right; }
 .sky-dashboard .best-time { position: relative; background: linear-gradient(110deg, #effdf4, #c8f1fe) top / 100% 128px no-repeat, white; padding: 50px 18px 16px; }
