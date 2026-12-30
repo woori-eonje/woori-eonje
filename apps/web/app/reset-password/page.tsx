@@ -68,7 +68,7 @@ function ResetPasswordForm() {
               </h1>
               <p className="t-body2">비밀번호 재설정 정보가 없어요. 이메일로 받은 링크를 다시 열어 주세요.</p>
             </div>
-            <Link className="btn primary block" href="/forgot-password">
+            <Link className="btn primary block" href="/forgot-password" prefetch={false}>
               재설정 링크 다시 받기
             </Link>
           </>
@@ -179,7 +179,7 @@ function ResetPasswordForm() {
           </>
         )}
       </div>
-      <Link href="/login">← 로그인으로 돌아가기</Link>
+      <Link href="/login" prefetch={false}>← 로그인으로 돌아가기</Link>
     </AuthShell>
   );
 }

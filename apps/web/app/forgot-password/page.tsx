@@ -144,7 +144,7 @@ export default function ForgotPasswordPage() {
           </>
         )}
       </div>
-      <Link href="/login">← 로그인으로 돌아가기</Link>
+      <Link href="/login" prefetch={false}>← 로그인으로 돌아가기</Link>
     </AuthShell>
   );
 }

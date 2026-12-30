@@ -204,6 +204,7 @@ function LoginForm() {
           {!isSignup && (
             <Link
               href="/forgot-password"
+              prefetch={false}
               style={{ justifySelf: "end", color: "var(--color-primary)", fontSize: 13, fontWeight: 700 }}
             >
               비밀번호를 잊으셨나요?
