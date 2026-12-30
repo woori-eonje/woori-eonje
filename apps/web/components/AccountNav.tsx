@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { logout } from "@/lib/auth";
 import { Logo } from "./primitives";
 
 export function AccountNav({ mobile = false }: { mobile?: boolean }) {
   const router = useRouter();
+  const pathname = usePathname();
   async function signOut() {
     await logout().catch(() => {});
     router.push("/login");
@@ -26,7 +27,7 @@ export function AccountNav({ mobile = false }: { mobile?: boolean }) {
         로그아웃
       </button>
       {!mobile && (
-        <Link className="btn primary" href="/meetings/new">
+        <Link className={pathname === "/meetings" ? "fg-primary" : "btn primary"} href="/meetings/new">
           ＋ 새 모임 만들기
         </Link>
       )}

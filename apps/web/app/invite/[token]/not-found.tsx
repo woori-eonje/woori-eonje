@@ -4,7 +4,7 @@ import { InviteHeader } from "./InviteHeader";
 
 export default function InvalidInvite() {
   return (
-    <main className="screen sky-notice" style={{ padding: 20 }}>
+    <main className="screen sky-notice">
       <InviteHeader />
       <section className="notice-panel">
         <Mascot pose="lost" />

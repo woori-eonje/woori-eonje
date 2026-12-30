@@ -564,6 +564,11 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.48); }
   gap: 16px;
 }
 .mobile-account { display: flex; }
+:is(.mobile-account, .desktop-account) :is(a, button) {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
 .mobile-account a:first-child, .desktop-account a:first-child { margin-right: auto; }
 .mobile-account a[href="/settings"] { padding-left: 20px; background: url("/sky/account.svg") left center / 16px no-repeat; }
 .mobile-account button, .desktop-account button { cursor: pointer; }
@@ -620,6 +625,9 @@ progress::-webkit-progress-value { background: var(--color-primary); border-radi
 progress::-moz-progress-bar { background: var(--color-primary); }
 .sky-notice { background: linear-gradient(#c6f1fc, white 265px); padding: 18px 22px; }
 .sky-notice > section { text-align: center; margin: auto; width: 100%; padding-block: 32px 90px; }
+@media (min-width: 481px) and (max-width: 819px) {
+  .screen.sky-notice { max-width: none; padding-inline: max(22px, (100% - 436px) / 2); }
+}
 .sky-notice > section h1 { font-size: 26px; margin: 12px 0; }
 .sky-notice > section p { color: var(--color-text-2); margin-bottom: 32px; }
 .sky-notice .btn { margin-top: 12px; }

@@ -17,9 +17,10 @@
   padding: 0 20px 43px;
 }
 .intro :global(.topbar) { background: none; border: none; position: static; padding: 0 0 0 0; gap: 0; margin-left: -9px; }
-.intro :global(.title) { font-size: 18px; text-align: left; overflow-wrap: anywhere; padding-right: 86px; }
+.intro :global(.title) { font-size: 18px; text-align: left; overflow-wrap: anywhere; word-break: keep-all; padding-right: 86px; }
 .meta { font-size: 13px; color: #38534d; overflow-wrap: anywhere; }
 .meta p:first-child { max-width: 65%; }
+.deadline { display: inline-block; margin-left: 4px; word-break: keep-all; }
 .meta b { color: var(--we-color-text-brand); }
 .picker {
   position: relative;
@@ -51,17 +52,21 @@
   cursor: pointer;
 }
 .dates :global(.date-option) span { display: flex; justify-content: center; gap: 5px; }
-.dates :global(.date-option[aria-pressed=true]) { background: var(--we-color-vote-yes); border-color: currentColor; color: var(--color-primary); }
+.dates :global(.date-option[aria-pressed=true]) { background: var(--we-color-vote-yes); border-color: currentColor; color: var(--color-primary-hover); }
 .controls { margin-top: 22px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .quick { margin-top: 10px; }
 .controls :global(.toggle) { background: none; padding: 0; gap: 10px; border: none; }
 .controls :global(.toggle) button { height: 44px; border-radius: 13px; font-size: 15px; }
-.controls :global(.toggle) button:nth-child(1) { background: var(--we-color-vote-yes); color: var(--color-primary); }
+.controls :global(.toggle) button:nth-child(1) { background: var(--we-color-vote-yes); color: var(--color-primary-hover); }
 .controls :global(.toggle) button:nth-child(2) { background: var(--we-color-vote-maybe); color: #955200; }
 .controls :global(.toggle) button:nth-child(3) { background: var(--we-color-vote-no); color: var(--color-error); }
 .controls :global(.slot-grid) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .controls :global(.slot) { min-height: 46px; padding: 4px; flex-direction: column; justify-content: center; gap: 0; }
 .controls :global(.slot .tag) { font-size: 11px; padding: 0; }
+.controls :global(.slot.s-available) { color: var(--color-primary-hover); }
+.controls :global(.slot.s-maybe) { color: #955200; }
+.controls :global(.slot:is(.s-available, .s-maybe) .tag) { color: inherit; background: none; }
+.picker :is(button, summary, input, [tabindex]) { scroll-margin-block: 16px 180px; }
 .period { display: flex; align-items: center; gap: 8px; grid-column: 1/-1; font-size: 13px; color: var(--color-text-2); }
 .period::after { content: ""; height: 1px; background: var(--color-line); flex: 1; }
 .layout :global(.bottom-bar) { padding: 16px 20px max(18px, env(safe-area-inset-bottom)); box-shadow: none; z-index: 2; }
@@ -72,29 +77,56 @@
   .week details:not([open]), .quick details:not([open]) { position: static; }
 }
 @media (min-width: 820px) {
-  .page { padding-bottom: 28px; }
+  .page:has(details[open]) { padding-bottom: 28px; }
   .brand { display: block; width: 86%; max-width: 1100px; margin: auto; padding: 18px 0 30px; }
   .layout {
     width: 94%;
     max-width: 1060px;
-    min-height: 730px;
+    min-height: calc(100dvh - 93px);
     display: grid;
-    grid-template-columns: 45fr 53fr;
+    grid-template-columns: minmax(0,45fr) minmax(0,53fr);
     grid-template-rows: 1fr auto;
     column-gap: 24px;
     background: none;
   }
   .intro {
-    background: linear-gradient(var(--we-color-surface-sky) 142px, transparent 142px), url("/sky/sky.png") center 142px / 100% auto no-repeat, white;
-    border-radius: 24px 24px 0 0;
+    background: var(--we-color-surface-sky);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    grid-row: 1 / -1;
+    border-radius: 24px;
     padding: 14px 26px;
   }
+  .layout:not(:has(details[open])) .intro::before,
+  .layout:not(:has(details[open])) .intro::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    aspect-ratio: 3 / 2;
+    z-index: -1;
+    background: url("/sky/sky.png") center / cover;
+    mask: url("/sky/mask-field.svg") center / 100% 100%;
+  }
+  .layout:not(:has(details[open])) .intro::before {
+    bottom: 50%;
+    transform: translateY(50%);
+    mask-image: url("/sky/mask-flight.svg");
+  }
   .intro :global(.title) { padding-right: 0; }
-  .picker { grid-column: 2; grid-row: 1 / 3; margin: 0; padding: 32px clamp(24px, 4vw, 64px); border-radius: 24px; }
+  .picker { grid-column: 2; grid-row: 1; margin: 0; padding: 24px clamp(24px, 4vw, 64px) 16px; border-radius: 24px 24px 0 0; }
   .picker, .intro { box-shadow: 0 6px 24px #1938330a; }
-  .heading { margin-bottom: 38px; }
-  .layout :global(.bottom-bar) { grid-column: 1; border-radius: 0 0 24px 24px; padding: 16px 32px; }
+  .heading { margin-bottom: 20px; }
+  .layout :global(.bottom-bar) { grid-column: 2; border-radius: 0 0 24px 24px; padding: 12px 32px 16px; }
   .controls :global(.slot) { min-height: 54px; }
+}
+@media (min-width: 820px) and (max-height: 850px) {
+  .controls { margin-top: 14px; gap: 6px; }
+  .controls :global(.slot) { min-height: 46px; }
+  .controls :global(.slot-grid) { row-gap: 6px; }
+  .heading { margin-bottom: 12px; }
+  .quick { margin-top: 4px; }
+  .layout :global(.bottom-bar) { gap: 4px; }
 }
 
 .feedback { padding: 7px 12px; color: var(--color-primary); background: var(--we-color-surface-mint); border-radius: 12px; font-size: 14px; margin-top: 8px; }
@@ -132,9 +164,7 @@
   .layout :global(.bottom-bar) { gap: 6px; padding: 10px 20px max(14px,env(safe-area-inset-bottom)); }
   .layout :global(.bottom-bar) :global(.summary) { flex-wrap: wrap; gap: 4px; }
   .layout :global(.bottom-bar) > p { font-size: 12px; }
-  .layout:has(.week details[open]) :global(.bottom-bar) { position: static; }
-  .layout:has(.quick details[open]) :global(.bottom-bar) { position: sticky; bottom: 0; }
-  .quick:has(details[open]) :is(button, input) { scroll-margin-block: 20px 170px; }
+  .layout:has(details[open]) :global(.bottom-bar) { position: static; }
   .quick details[open] > summary { position: absolute; right: 0; top: 0; }
   .week:has(details[open]) { padding-top: 2px; }
   .week:has(details[open]) > div { margin-top: 8px; }
@@ -157,24 +187,22 @@
   .layout:has(details[open])::before { grid-column: 1; }
   .layout:has(details[open])::after { grid-column: 2; }
   .layout:has(details[open]) .intro { grid-column: 1; grid-row: 1/3; align-self: start; background: var(--sky-header-art); }
-  .layout:has(details[open]) .intro :global(.title) { padding-right: 116px; }
-  .layout:has(details[open]) .intro .meta { padding-right: 72px; }
+  .layout:has(details[open]) .intro :global(.title) { padding-right: 72px; }
   .layout:has(.week details[open]) .picker .week { padding-bottom: 12px; }
-  .layout:has(details[open]) .controls > :global(.slot-grid) { row-gap: 12px; }
-  .layout:has(details[open]) .controls > :global(.slot-grid) :global(.slot) { min-height: 56px; }
+  .layout:has(details[open]) .controls > :global(.slot-grid) { row-gap: clamp(6px, 1dvh, 12px); }
+  .layout:has(details[open]) .controls > :global(.slot-grid) :global(.slot) { min-height: clamp(48px, 6dvh, 56px); }
   .layout:has(details[open]) .controls > :global(.slot-grid) :global(.slot .tag) { line-height: 1.25; }
   .layout:has(details[open]) .picker, .layout:has(details[open]) .controls { display: contents; }
   .layout:has(details[open]) .picker > :not(.controls), .layout:has(details[open]) .controls > * {
-    grid-column: 2; margin-inline: 24px; margin-bottom: 14px; min-width: 0;
+    grid-column: 2; margin-inline: 24px; margin-bottom: 10px; min-width: 0;
   }
   .layout:has(details[open]) .heading { margin-top: 28px; }
   .layout:has(details[open]) .picker .week:has(details[open]) { grid-column: 1; grid-row: 3/7; }
   .layout:has(details[open]) .controls .quick:has(details[open]) { grid-column: 1; grid-row: 3/9; align-self: start; }
   .layout:has(details[open]) .week:has(details[open]), .layout:has(details[open]) .quick:has(details[open]) { margin-top: 14px; }
-  .layout:has(details[open]) :global(.bottom-bar) { position: static; grid-row: 9; }
+  .layout:has(details[open]) :global(.bottom-bar) { grid-row: 9; }
   .layout:has(.week details[open]) .controls .quick:has(details[open]) { grid-row: 7/9; }
   .layout:has(.week details[open]):not(:has(.quick details[open])) .picker .week { grid-row: 3/-1; }
-  .layout:has(.week details[open]):not(:has(.quick details[open])) :global(.bottom-bar) { grid-column: 2; }
   .layout:has(.week details[open]) .controls > :global(.slot-grid) { align-content: start; }
   .layout:has(.quick details[open]) .controls > :global(.slot-grid) { margin-bottom: 16px; }
   .layout:has(details[open]) .picker > :not(.controls), .layout:has(details[open]) .controls > * { align-self: start; }
@@ -184,14 +212,15 @@
 @media (max-width: 360px) {
   .quick details[open] > summary { position: static; }
 }
+/* Keep focused controls visible even when the summary wraps. */
+.layout:has(.picker :focus-visible) :global(.bottom-bar) { position: static; }
 @media (max-height: 600px) {
-  .layout:has(.quick details[open]) :global(.bottom-bar) { position: static; }
+  .layout :global(.bottom-bar) { position: static; }
 }
 
 /* 저장 건수는 시간표로 돌아올 때, 패턴을 펼친 동안에는 패턴의 변경 건수를 표시한다. */
 .week:has(details[open]) > .feedback { display: none; }
 @media (min-width: 820px) {
-  .layout:has(details[open]) { column-gap: 32px; }
   .layout:has(details[open]) .controls .quick:has(details[open]) { padding-inline: 10px; }
 }
 .editing { padding: 4px 10px; border-radius: 99px; color: #326584; background: #e8f6ff; font-size: 12px; font-weight: 700; white-space: nowrap; }
