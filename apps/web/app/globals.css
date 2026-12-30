@@ -802,7 +802,25 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 .sky-dashboard .dashboard-grid .selected-vote { margin-top: -12px; border-top: 1px dashed var(--color-line); box-shadow: none; border-radius: 0 0 18px 18px; }
 .sky-dashboard .dashboard-grid .dashboard-primary-card { border-bottom: none; border-radius: 18px 18px 0 0; }
 .sky-dashboard .dashboard-grid aside .card { padding: 16px !important; }
-.sky-confirm-time { margin: 16px 0; display: flex; align-items: center; gap: 16px; background: linear-gradient(110deg,#eefff4,#c7effb); padding: 18px; border-radius: 14px; font-weight: 800; }
+.sky-time-dialog {
+  width: min(400px, 92vw);
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 24px;
+  border: 0;
+  border-radius: 22px;
+  color: var(--color-text);
+}
+.sky-time-dialog[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 20px; }
+.sky-time-body { overflow-y: auto; overscroll-behavior: contain; }
+.sky-time-actions { display: flex; gap: 10px; }
+.sky-confirm-time { margin: 16px 0; display: flex; align-items: center; gap: 16px; background: linear-gradient(110deg,#eefff4,#c7effb); padding: 16px; border-radius: 14px; font-weight: 800; }
+.sky-confirm-time time { white-space: nowrap; }
+@media (max-height: 400px), (max-width: 360px) {
+  .sky-time-dialog { padding: 12px 16px; }
+  .sky-time-dialog[open] { gap: 10px; }
+  .sky-confirm-time { margin: 8px 0; padding: 8px 12px; gap: 12px; font-size: 15px; }
+}
 .sky-confirm-time span, .date-leaf { display: inline-grid; place-content: center; width: 46px; height: 48px; border-radius: 8px; border: 1px solid var(--color-line); border-top: 11px solid var(--color-primary); flex: none; transform: rotate(8deg); background: white; font-size: 23px; font-weight: 800; }
 .date-leaf { float: right; }
 .sky-dashboard .best-time { position: relative; background: linear-gradient(110deg, #effdf4, #c8f1fe) top / 100% 128px no-repeat, white; padding: 50px 18px 16px; }

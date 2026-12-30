@@ -1011,20 +1011,25 @@ function RecommendationsTab({
       {/* 후보가 만료돼 다른 순위로 바뀌면 기존 확인 창을 재사용하지 않는다. */}
       <dialog key={rec.recommendationId} ref={confirmDialog} aria-labelledby="confirm-time-title" aria-describedby="confirm-time-warning"
         onCancel={(e) => { if (confirming) e.preventDefault(); }}
-        style={{ margin: "auto", padding: 24, border: 0, borderRadius: 22, width: "min(400px, 92vw)", color: "var(--color-text)" }}>
-        <h2 id="confirm-time-title" className="t-h3">이 시간으로 확정할까요?</h2>
-        <p className="sky-confirm-time">
-          <span aria-hidden="true">{formatInTimeZone(rec.startAt, TZ, "d")}</span>
-          {fmtDateLabel(rec.startAt)} · {fmtTime(rec.startAt)} – {fmtTime(rec.endAt)}
-        </p>
-        <div id="confirm-time-warning" style={{ marginTop: 12 }}>
-          {meeting.status === "COLLECTING" && (
-            <p style={{ color: "var(--color-maybe-text)", fontWeight: 700 }}>아직 응답 마감 전이에요.</p>
-          )}
-          <p className="t-body2">참여자 {meeting.participantCount}명 중 미응답 {unanswered}명</p>
-          <p className="t-body2" style={{ marginTop: 8 }}>확정하면 응답이 마감되고 일정을 되돌릴 수 없어요.</p>
+        className="sky-time-dialog">
+        <div className="sky-time-body">
+          <h2 id="confirm-time-title" className="t-h3">이 시간으로 확정할까요?</h2>
+          <div className="sky-confirm-time">
+            <span aria-hidden="true">{formatInTimeZone(rec.startAt, TZ, "d")}</span>
+            <p>
+              {fmtDateLabel(rec.startAt)}<br />
+              <time dateTime={rec.startAt}>{fmtTime(rec.startAt)}</time> – <time dateTime={rec.endAt}>{fmtTime(rec.endAt)}</time>
+            </p>
+          </div>
+          <div id="confirm-time-warning">
+            {meeting.status === "COLLECTING" && (
+              <p style={{ color: "var(--color-maybe-text)", fontWeight: 700 }}>아직 응답 마감 전이에요.</p>
+            )}
+            <p className="t-body2">참여자 {meeting.participantCount}명 중 미응답 {unanswered}명</p>
+            <p className="t-body2" style={{ marginTop: 8 }}>확정하면 응답이 마감되고 일정을 되돌릴 수 없어요.</p>
+          </div>
         </div>
-        <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+        <div className="sky-time-actions">
           <Button block secondary disabled={confirming} onClick={() => confirmDialog.current?.close()}>취소</Button>
           <Button block primary disabled={confirming} onClick={handleConfirmRecommendation}>
             {confirming ? "확정 중…" : "일정 확정"}
