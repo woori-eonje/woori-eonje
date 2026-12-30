@@ -141,7 +141,7 @@ export default function SettingsPage() {
         <section className="card tight">
           <h2 className="t-h3">비밀번호 재설정</h2>
           <p className="t-body2" style={{ margin: "8px 0 14px" }}>가입한 이메일로 재설정 링크를 받아 비밀번호를 바꿀 수 있어요.</p>
-          <Link className="btn outline block" href="/forgot-password">비밀번호 재설정하기</Link>
+          <Link prefetch={false} className="btn outline block" href="/forgot-password">비밀번호 재설정하기</Link>
         </section>
 
         <section className="card" style={{ background: "var(--we-color-vote-no)", border: "none" }}>
