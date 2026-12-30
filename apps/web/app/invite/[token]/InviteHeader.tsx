@@ -22,7 +22,7 @@ export function InviteHeader({ meetingId }: { meetingId?: number }) {
     <header className={styles.header}>
       <Logo />
       {loggedIn && (
-        <Link href={meetingId ? `/meetings?from=${meetingId}` : "/meetings"}>
+        <Link prefetch={false} href={meetingId ? `/meetings?from=${meetingId}` : "/meetings"}>
           내 모임 <ChevronRight size={16} color="currentColor" />
         </Link>
       )}

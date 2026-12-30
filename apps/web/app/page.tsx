@@ -56,7 +56,7 @@ export default function LandingPage() {
         </div>
         <header className={styles.header}>
           <Logo className={styles.logo} />
-          <Link href="/login" className={styles.login}>
+          <Link href="/login" prefetch={false} className={styles.login}>
             로그인
           </Link>
         </header>
@@ -82,11 +82,11 @@ export default function LandingPage() {
         </ol>
       </section>
       <nav className={styles.actions} aria-label="모임 시작">
-        <Link href="/meetings/new" className={styles.create}>
+        <Link href="/meetings/new" prefetch={false} className={styles.create}>
           <Image src="/sky/plus.svg" width={21} height={21} alt="" />
           모임 만들기
         </Link>
-        <Link href="/meetings" className={styles.list}>
+        <Link href="/meetings" prefetch={false} className={styles.list}>
           내 모임 목록 보기
           <Image src="/sky/arrow.svg" width={15} height={15} alt="" />
         </Link>

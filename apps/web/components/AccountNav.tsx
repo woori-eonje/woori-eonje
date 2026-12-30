@@ -14,11 +14,11 @@ export function AccountNav({ mobile = false }: { mobile?: boolean }) {
   }
   return (
     <nav aria-label="계정" className={mobile ? "mobile-account" : "desktop-account"}>
-      <Link href="/meetings" aria-label="내 모임 홈">
+      <Link prefetch={false} href="/meetings" aria-label="내 모임 홈">
         <Logo size={mobile ? 44 : 53} />
       </Link>
       {!mobile && (
-        <Link href="/meetings" className="fg-primary">
+        <Link prefetch={false} href="/meetings" className="fg-primary">
           내 모임
         </Link>
       )}
