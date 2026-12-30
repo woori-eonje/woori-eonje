@@ -954,8 +954,11 @@ function RecommendationsTab({
   const rec = recs.find((r) => r.rank === selected) ?? recs[0];
   const recommendationStatuses = voteDetails?.recommendations.find((item) => item.recommendationId === rec.recommendationId)?.participantStatuses ?? [];
   const openConfirmation = () => {
-    if (canConfirm(rec.startAt)) confirmDialog.current?.showModal();
-    else refreshClock();
+    if (!canConfirm(rec.startAt)) return refreshClock();
+    const dialog = confirmDialog.current;
+    dialog?.showModal();
+    // 되돌릴 수 없는 확정 대신 취소에 초점을 두고, 본문에는 Shift+Tab으로 접근한다.
+    dialog?.querySelector<HTMLButtonElement>(".sky-time-actions button")?.focus();
   };
   const handleConfirmRecommendation = async () => {
     if (confirming || !meeting.respondedCount || !confirmDialog.current?.open) return;
