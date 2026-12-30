@@ -813,6 +813,7 @@ progress::-moz-progress-bar { background: var(--color-primary); }
 }
 .sky-time-dialog[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 20px; }
 .sky-time-body { overflow-y: auto; overscroll-behavior: contain; }
+.sky-time-body:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; border-radius: 6px; }
 .sky-time-actions { display: flex; gap: 10px; }
 .sky-confirm-time { margin: 16px 0; display: flex; align-items: center; gap: 16px; background: linear-gradient(110deg,#eefff4,#c7effb); padding: 16px; border-radius: 14px; font-weight: 800; }
 .sky-confirm-time time { white-space: nowrap; }
@@ -822,6 +823,7 @@ progress::-moz-progress-bar { background: var(--color-primary); }
   .sky-confirm-time { margin: 8px 0; padding: 8px 12px; gap: 12px; font-size: 15px; }
 }
 @media (max-height: 300px) {
+  .sky-confirm-time { margin-block: 5px; }
   #confirm-time-warning { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 10px; }
   #confirm-time-warning p:last-child { width: 100%; }
 }
