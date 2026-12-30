@@ -13,8 +13,8 @@ interface DateTabProps {
 }
 
 const COUNT_ITEMS = [
-  { key: "available", label: "가능", color: "var(--color-primary)" },
-  { key: "maybe", label: "애매", color: "var(--color-maybe)" },
+  { key: "available", label: "가능", color: "var(--color-primary-hover)" },
+  { key: "maybe", label: "애매", color: "#955200" },
   { key: "unavailable", label: "불가", color: "#B13446" },
 ] as const;
 

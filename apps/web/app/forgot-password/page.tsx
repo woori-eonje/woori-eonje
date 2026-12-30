@@ -62,6 +62,8 @@ export default function ForgotPasswordPage() {
               className="t-body2"
               style={{
                 padding: "12px 14px",
+                wordBreak: "keep-all",
+                textWrap: "balance",
                 borderRadius: 12,
                 background: "var(--color-bg-2)",
                 color: "var(--color-text-2)",
