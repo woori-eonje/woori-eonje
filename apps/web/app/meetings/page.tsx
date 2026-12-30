@@ -241,7 +241,7 @@ function MeetingList() {
       </div>
 
       <div className={styles.action}>
-        <Link href="/meetings/new" className="btn primary">
+        <Link href="/meetings/new" prefetch={false} className="btn primary">
           ＋&nbsp; 새 모임 만들기
         </Link>
       </div>
