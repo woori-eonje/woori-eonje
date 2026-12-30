@@ -52,6 +52,7 @@
   font-weight: 700;
 }
 .join { cursor: pointer; flex-direction: row-reverse; }
+.join > span { word-break: keep-all; text-wrap: balance; }
 .join input {
   flex: none;
   appearance: none;
