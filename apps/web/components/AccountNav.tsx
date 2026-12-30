@@ -22,12 +22,12 @@ export function AccountNav({ mobile = false }: { mobile?: boolean }) {
           내 모임
         </Link>
       )}
-      <Link href="/settings">계정 설정</Link>
+      <Link href="/settings" prefetch={false}>계정 설정</Link>
       <button type="button" onClick={signOut}>
         로그아웃
       </button>
       {!mobile && (
-        <Link className={pathname === "/meetings" ? "fg-primary" : "btn primary"} href="/meetings/new">
+        <Link className={pathname === "/meetings" ? "fg-primary" : "btn primary"} href="/meetings/new" prefetch={false}>
           ＋ 새 모임 만들기
         </Link>
       )}

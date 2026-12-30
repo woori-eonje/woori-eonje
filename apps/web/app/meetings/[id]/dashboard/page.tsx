@@ -132,7 +132,7 @@ function AppHeader() {
       <span style={{ flex: 1 }} />
 
       {/* 새 모임 버튼 */}
-      <Link href="/meetings/new" className="new-meeting-link" style={{
+      <Link href="/meetings/new" prefetch={false} className="new-meeting-link" style={{
         height: 36, padding: "0 14px",
         borderRadius: 999, border: 0,
         background: "white", color: "var(--color-primary)",
@@ -167,7 +167,7 @@ function AppHeader() {
             borderRadius: 12, padding: 6, minWidth: 110,
             boxShadow: "0 4px 16px rgba(0,0,0,0.08)", zIndex: 100,
           }}>
-            <Link href="/settings" style={{ display: "block", padding: "8px 12px", fontSize: 14, color: "var(--color-text-2)" }}>계정 설정</Link>
+            <Link href="/settings" prefetch={false} style={{ display: "block", padding: "8px 12px", fontSize: 14, color: "var(--color-text-2)" }}>계정 설정</Link>
             <button
               onClick={handleLogout}
               style={{
