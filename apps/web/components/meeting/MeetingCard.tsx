@@ -19,7 +19,7 @@ export function MeetingCard({ meeting }: { meeting: Meeting }) {
   const { category, status, totalCount, responseCount, confirmedLabel } = meeting;
   const ready = status === "READY_TO_CONFIRM";
   return (
-    <Link href={resolveHref(meeting)} className={styles.card}>
+    <Link href={resolveHref(meeting)} prefetch={false} className={styles.card}>
       <div className={styles.heading}>
         <Stamp category={category} />
         <div>
