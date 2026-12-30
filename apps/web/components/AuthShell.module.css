@@ -56,7 +56,7 @@
   padding: 5px 0;
   text-align: center;
 }
-.panel > a { display: block; margin-top: 18px; }
+.panel > a { width: 100%; margin-top: 18px; }
 .panel strong { color: var(--we-color-text-brand); margin-left: 8px; }
 .compact { padding-top: 22px; }
 .compact > form { gap: 13px; }
@@ -65,7 +65,7 @@
 
 .sky p { display: none; }
 .panel a, .panel button[type=button] { min-height: 44px; }
-.panel a { display: inline-flex; align-items: center; justify-content: center; }
+.panel a:not(:global(.btn)) { display: flex; align-items: center; justify-content: center; }
 @media (min-width: 481px) and (max-width: 819px) {
   .page:global(.screen) { max-width: none; }
   .sky { overflow: hidden; padding-inline: max(23px, (100% - 434px) / 2); }

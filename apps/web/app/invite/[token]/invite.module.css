@@ -113,7 +113,7 @@
   font-size: 18px;
   font-weight: 800;
   line-height: 1.3;
-  background: linear-gradient(transparent 62px, var(--we-color-surface-sky) 74px), url("/sky/sky.png") right top / min(38vw, 148px) auto no-repeat;
+  background: linear-gradient(transparent min(16vw, 62px), var(--we-color-surface-sky) min(19vw, 74px)), url("/sky/sky.png") right top / min(38vw, 148px) auto no-repeat;
 }
 .action > button { min-height: 44px; }
 .back { width: 44px; height: 44px; flex: none; cursor: pointer; }
