@@ -448,7 +448,7 @@ export default function TimeSelectPage({ params }: { params: Promise<{ token: st
         <TopBar title={vm.title} onBack={() => router.back()} />
         <div className={styles.meta}>
           <p>{vm.periodLabel} · {vm.durationLabel}</p>
-          <p><b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}　{vm.deadlineLabel} 마감</p>
+          <p><b>{participant?.guestName}</b>님으로 참여 중 · {participant?.editToken === null ? "회원" : "비회원"}{" "}<span className={styles.deadline}>{vm.deadlineLabel} 마감</span></p>
         {otherSave && !latest && <p role="status" className="t-cap">다른 탭에서 응답을 저장했어요. 제출 전에 변경 내용을 확인할 수 있어요.</p>}
         {restored && <p role="status" className="t-cap">이 탭에 임시 저장된 선택을 불러왔어요.</p>}
       </div>
